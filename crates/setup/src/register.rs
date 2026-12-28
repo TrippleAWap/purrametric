@@ -61,7 +61,7 @@ pub fn is_complete() -> bool {
     is_effect && installed_dll().is_some_and(|dll| dll.is_file())
 }
 
-fn installed_dll() -> Option<PathBuf> {
+pub fn installed_dll() -> Option<PathBuf> {
     let server = Key::open(&(class_key() + r"\InprocServer32")).ok()??;
     let path = server.values().ok()?.get("")?.as_text()?;
     Some(PathBuf::from(path))

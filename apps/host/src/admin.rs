@@ -32,6 +32,10 @@ fn perform(arguments: &[String]) -> Result<(), Failure> {
         ("attach", device_ids) => setup::attach(device_ids),
         ("detach", device_ids) => setup::detach(device_ids),
         ("repair", []) => setup::repair(),
+        ("restart-audio", []) => {
+            let program = std::env::current_exe().map_err(Error::from)?;
+            setup::restart_audio(program.parent().unwrap_or(&program))
+        }
         _ => Err(Error::from(E_INVALIDARG).into()),
     }
 }

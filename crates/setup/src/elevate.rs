@@ -37,6 +37,7 @@ fn arguments(task: &Task) -> String {
         Task::Attach(devices) => format!("admin attach {}", devices.join(" ")),
         Task::Detach(devices) => format!("admin detach {}", devices.join(" ")),
         Task::Repair => "admin repair".to_owned(),
+        Task::RestartAudio => "admin restart-audio".to_owned(),
         Task::Uninstall => "admin uninstall".to_owned(),
     }
 }

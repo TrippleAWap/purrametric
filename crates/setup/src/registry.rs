@@ -328,7 +328,7 @@ fn open_as_backup_tool(path: &str) -> Result<Key> {
 }
 
 /// Turns on something administrators are allowed, for as long as this process lives.
-fn enable_privilege(name: PCWSTR) -> Result<()> {
+pub fn enable_privilege(name: PCWSTR) -> Result<()> {
     let mut token = HANDLE::default();
     let mut luid = LUID::default();
     // SAFETY: valid pointers for each call, and the token is closed once.

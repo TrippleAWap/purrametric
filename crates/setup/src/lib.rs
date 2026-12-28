@@ -3,6 +3,7 @@
 mod check;
 mod elevate;
 mod endpoint;
+mod engine;
 mod log;
 mod register;
 mod registry;
@@ -37,6 +38,8 @@ pub enum Task {
     Detach(Vec<String>),
     /// Puts back whatever got lost on devices that should be attached.
     Repair,
+    /// Has Windows run the audio part of this version, and no longer the one from before.
+    RestartAudio,
     /// Detaches everything and removes the audio part from Windows.
     Uninstall,
 }
@@ -218,6 +221,17 @@ pub fn repair() -> Result<(), Failure> {
         result = result.and(repaired);
     }
     result
+}
+
+/// Has Windows run the audio part that belongs to the programs in this folder.
+pub fn restart_audio(programs: &Path) -> Result<(), Failure> {
+    note("restart audio");
+    let version = env!("CARGO_PKG_VERSION");
+    let dll = programs.join(format!(r"apo\{version}\purrametric_apo.dll"));
+    if dll.is_file() && register::installed_dll().as_ref() != Some(&dll) {
+        register::register(&dll)?;
+    }
+    engine::restart()
 }
 
 /// Does as much as possible and returns the first problem.
