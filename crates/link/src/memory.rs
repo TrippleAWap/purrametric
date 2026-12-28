@@ -125,6 +125,13 @@ impl<T: Shared> Mapping<T> {
         Mapping::map(Handle(section), access)
     }
 
+    /// Whether any process holds memory with this name.
+    pub fn exists(name: &str) -> bool {
+        // SAFETY: plain call with a valid name.
+        let section = unsafe { OpenFileMappingW(FILE_MAP_READ.0, false, &HSTRING::from(name)) };
+        section.map(Handle).is_ok()
+    }
+
     /// Maps a file that is at least as long as `T`.
     pub fn of_file(file: &File, writable: bool) -> io::Result<Mapping<T>> {
         if file.metadata()?.len() < size_of::<T>() as u64 {

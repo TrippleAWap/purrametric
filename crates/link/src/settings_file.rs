@@ -13,7 +13,7 @@ use windows::Win32::Storage::FileSystem::{FILE_SHARE_DELETE, FILE_SHARE_READ, FI
 use crate::memory::{Mapping, Shared};
 
 /// Changes with the meaning of any field below. Files of another version are ignored.
-const VERSION: u32 = 2;
+pub(crate) const VERSION: u32 = 2;
 
 const NOISE: u32 = 1;
 const GATE: u32 = 1 << 1;

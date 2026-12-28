@@ -60,7 +60,10 @@ impl Watch {
             if self.live.is_none() {
                 self.live = Live::open(Scope::System, &self.key).ok();
             }
-            if self.live.as_ref().map(Live::arrivals) != self.before {
+            // Windows may go on with the DLL from before an update, which counts elsewhere.
+            if self.live.as_ref().map(Live::arrivals) != self.before
+                || Live::is_other_version_there(Scope::System, &self.key)
+            {
                 return true;
             }
             sleep(Duration::from_millis(50));

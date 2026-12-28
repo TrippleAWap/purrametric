@@ -3,6 +3,7 @@ use std::sync::atomic::Ordering::{AcqRel, Acquire, Relaxed, Release};
 use std::sync::atomic::{AtomicU32, AtomicU64};
 
 use crate::memory::{Event, Mapping, Shared};
+use crate::settings_file;
 
 /// How much recent sound can be looked at: 170 ms at 48 kHz.
 pub const TAP_FRAMES: usize = 8192;
@@ -15,6 +16,11 @@ const RING: usize = RING_FRAMES * HOST_CHANNELS;
 /// Changes with the meaning of anything in [`Layout`]. After an update the audio engine may go on
 /// with the old version for a while, and the two must not find each other then.
 const VERSION: u32 = 1;
+/// In the names of the memory. It goes up with the settings file's version too, because an audio
+/// engine that can't read the settings has to be told apart from one that can.
+const NAME_VERSION: u32 = VERSION + settings_file::VERSION;
+/// How far to look for programs newer than this one.
+const NEWER_VERSIONS: u32 = 16;
 
 /// Positions wrap around at 2^64, which only lands in the same place of a ring this way.
 const _: () = assert!(RING_FRAMES.is_power_of_two() && TAP_FRAMES.is_power_of_two());
@@ -104,6 +110,14 @@ impl Live {
             memory: Mapping::open(&name(scope, device_key, "live"))?,
             wake: Event::named(&name(scope, device_key, "wake"))?,
         })
+    }
+
+    /// Whether a processor of an older or newer Purrametric, which doesn't follow our settings, has
+    /// a stream of this device.
+    pub fn is_other_version_there(scope: Scope, device_key: &str) -> bool {
+        (1..=NAME_VERSION + NEWER_VERSIONS)
+            .filter(|version| *version != NAME_VERSION)
+            .any(|version| Mapping::<Layout>::exists(&name_in(version, scope, device_key, "live")))
     }
 
     /// Takes the memory for a processor. False when another one of this process has it; one left
@@ -225,11 +239,15 @@ fn owner_id(number: u32) -> u64 {
 }
 
 fn name(scope: Scope, device_key: &str, what: &str) -> String {
+    name_in(NAME_VERSION, scope, device_key, what)
+}
+
+fn name_in(version: u32, scope: Scope, device_key: &str, what: &str) -> String {
     let space = match scope {
         Scope::System => "Global",
         Scope::Session => "Local",
     };
-    format!("{space}\\Purrametric-{device_key}-{what}{VERSION}")
+    format!("{space}\\Purrametric-{device_key}-{what}{version}")
 }
 
 /// The audio engine's side of the exchange with the plugin host. It never waits: every block
@@ -467,6 +485,22 @@ mod tests {
                 *sample *= gain;
             }
             host.answer(&left[..count], &right[..count]);
+        }
+    }
+
+    #[test]
+    fn processors_of_other_versions_are_noticed() {
+        const IN_0_2_1: u32 = 1;
+        for version in [IN_0_2_1, NAME_VERSION - 1, NAME_VERSION + 1] {
+            let key = format!("test-{}-version-{version}", std::process::id());
+            let is_noticed = || Live::is_other_version_there(Scope::Session, &key);
+            let _own = Live::create(Scope::Session, &key).unwrap();
+            assert!(!is_noticed());
+            let other_name = name_in(version, Scope::Session, &key, "live");
+            let other: Mapping<Layout> = Mapping::create(&other_name).unwrap();
+            assert!(is_noticed(), "version {version}");
+            drop(other);
+            assert!(!is_noticed());
         }
     }
 
