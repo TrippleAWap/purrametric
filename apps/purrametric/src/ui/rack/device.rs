@@ -160,6 +160,17 @@ impl Rack {
                     action: Some(("Turn on", Action::SetUp)),
                 });
             }
+            State::Attached if studio.other_version_runs => {
+                return Some(Advice {
+                    text: "Restart your PC to hear your changes".into(),
+                    more: "Windows still runs another version of Purrametric's audio part, which \
+                           ignores what you change here. If a restart doesn't help, run \
+                           Purrametric's installer again."
+                        .into(),
+                    is_problem: true,
+                    action: None,
+                });
+            }
             State::Attached => {}
         }
         let neighbour = studio.neighbour(&device.id)?;

@@ -4,7 +4,7 @@
 //! `PURRAMETRIC_DEMO` lists what is different from an ordinary day, separated by commas:
 //! - `new`: nothing is set up yet. `refuse` and `fail` say how setting up goes wrong.
 //! - `none`: no devices. `crowded`: a lot of everything, with long names.
-//! - `damaged`, `neighbour`, `trouble`: things that need a word.
+//! - `damaged`, `outdated`, `neighbour`, `trouble`: things that need a word.
 //! - `popup`: opens the popup instead of the window, and keeps it open.
 //! - `quiet`: doesn't take the focus. `watched`: keeps moving behind other windows. `silent`:
 //!   nobody speaks.

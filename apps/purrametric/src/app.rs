@@ -14,7 +14,7 @@ use tray_icon::TrayIcon;
 
 use crate::hosts::Hosts;
 use crate::library::Library;
-use crate::monitor::{Monitor, Source};
+use crate::monitor::{Monitor, OtherVersionRuns, Source};
 #[cfg(not(feature = "demo"))]
 use crate::neighbours;
 use crate::screen::{self, Area};
@@ -125,8 +125,22 @@ pub fn start(start: Start, instance: win::OnlyInstance, cx: &mut App) -> Result<
         }
     })
     .detach();
+    cx.subscribe(&monitor, {
+        let studio = studio.clone();
+        move |_, OtherVersionRuns(runs), cx| {
+            studio.update(cx, |studio, cx| {
+                studio.other_version_runs = *runs;
+                cx.notify();
+            });
+        }
+    })
+    .detach();
     #[cfg(feature = "demo")]
     crate::demo::speak();
+    #[cfg(feature = "demo")]
+    studio.update(cx, |studio, _| {
+        studio.other_version_runs = crate::demo::has("outdated");
+    });
     let _ = events.unbounded_send(AppEvent::DevicesChanged);
     #[cfg(feature = "demo")]
     let start = Start {

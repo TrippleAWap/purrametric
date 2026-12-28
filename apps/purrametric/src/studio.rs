@@ -75,6 +75,8 @@ pub struct Studio {
     neighbours: HashMap<String, &'static str>,
     accepted_neighbours: HashSet<String>,
     pub being_set_up: Option<(String, SetupWork)>,
+    /// Windows' audio engine runs the audio part of another version, which ignores our settings.
+    pub other_version_runs: bool,
     /// What didn't work, until somebody has read it.
     pub problems: Vec<SharedString>,
     pub remark: Option<Remark>,
@@ -106,6 +108,7 @@ impl Studio {
             neighbours: HashMap::new(),
             accepted_neighbours: HashSet::new(),
             being_set_up: None,
+            other_version_runs: false,
             problems: Vec::new(),
             remark: None,
             hosts,

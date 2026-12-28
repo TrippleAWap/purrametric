@@ -153,6 +153,9 @@ fn decibels(power: f32) -> f32 {
     10.0 * power.max(1e-18).log10()
 }
 
+/// Whether Windows' audio engine runs the audio part of another version, which ignores our settings.
+pub struct OtherVersionRuns(pub bool);
+
 pub struct Monitor {
     source: Option<Source>,
     live: Option<Live>,
@@ -167,7 +170,10 @@ pub struct Monitor {
     tried_at: Option<Instant>,
     listening_since: Instant,
     seen_at: Instant,
+    other_version_runs: bool,
 }
+
+impl EventEmitter<OtherVersionRuns> for Monitor {}
 
 impl Monitor {
     pub fn new() -> Monitor {
@@ -186,6 +192,7 @@ impl Monitor {
             tried_at: None,
             listening_since: now,
             seen_at: now,
+            other_version_runs: false,
         }
     }
 
@@ -235,7 +242,7 @@ impl Monitor {
 
     fn step(&mut self, cx: &mut Context<Self>) {
         self.seen_at = Instant::now();
-        self.connect();
+        self.connect(cx);
         let seconds = self.drawn_at.elapsed().as_secs_f32().min(0.2);
         self.drawn_at = Instant::now();
         let was_settled = self.before.is_settled() && self.after.is_settled();
@@ -287,8 +294,8 @@ impl Monitor {
     }
 
     /// The memory only exists once a stream ran, so this keeps trying.
-    fn connect(&mut self) {
-        let Some(source) = &self.source else {
+    fn connect(&mut self, cx: &mut Context<Self>) {
+        let Some(source) = self.source.clone() else {
             return;
         };
         let is_too_early = self
@@ -302,6 +309,9 @@ impl Monitor {
             let key = link::device_key(&source.device);
             self.live = Live::open(source.scope, &key).ok();
             self.position = self.live.as_ref().map_or(0, Live::position);
+            if source.scope == Scope::System {
+                self.compare_versions(&key, cx);
+            }
         }
         let did_stop =
             self.moved_at > self.listening_since && self.moved_at.elapsed() > STUCK_AFTER;
@@ -309,10 +319,20 @@ impl Monitor {
             self.listen = None;
         }
         if self.listen.is_none()
-            && let Some(device) = &source.listen_to
+            && let Some(device) = source.listen_to
         {
-            self.listen = Listen::start(device.clone()).ok();
+            self.listen = Listen::start(device).ok();
             self.listening_since = Instant::now();
+        }
+    }
+
+    /// Without any stream nobody can tell, so what was found last stays.
+    fn compare_versions(&mut self, device_key: &str, cx: &mut Context<Self>) {
+        let other_version_runs = self.live.is_none()
+            && (self.other_version_runs || Live::is_other_version_there(Scope::System, device_key));
+        if other_version_runs != self.other_version_runs {
+            self.other_version_runs = other_version_runs;
+            cx.emit(OtherVersionRuns(other_version_runs));
         }
     }
 }
