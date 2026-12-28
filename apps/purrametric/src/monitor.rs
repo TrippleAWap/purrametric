@@ -153,7 +153,8 @@ fn decibels(power: f32) -> f32 {
     10.0 * power.max(1e-18).log10()
 }
 
-/// Whether Windows' audio engine runs the audio part of another version, which ignores our settings.
+/// Whether the audio part in Windows' audio engine is of another version, which ignores our settings.
+/// Only said while a stream shows it.
 pub struct OtherVersionRuns(pub bool);
 
 pub struct Monitor {
@@ -170,7 +171,6 @@ pub struct Monitor {
     tried_at: Option<Instant>,
     listening_since: Instant,
     seen_at: Instant,
-    other_version_runs: bool,
 }
 
 impl EventEmitter<OtherVersionRuns> for Monitor {}
@@ -192,7 +192,6 @@ impl Monitor {
             tried_at: None,
             listening_since: now,
             seen_at: now,
-            other_version_runs: false,
         }
     }
 
@@ -310,12 +309,17 @@ impl Monitor {
             self.live = Live::open(source.scope, &key).ok();
             self.position = self.live.as_ref().map_or(0, Live::position);
             if source.scope == Scope::System {
-                self.compare_versions(&key, cx);
+                let is_ours = self.live.is_some();
+                if is_ours || Live::is_other_version_there(Scope::System, &key) {
+                    cx.emit(OtherVersionRuns(!is_ours));
+                }
             }
         }
         let did_stop =
             self.moved_at > self.listening_since && self.moved_at.elapsed() > STUCK_AFTER;
-        if did_stop {
+        let has_ended = self.listen.as_ref().is_some_and(Listen::has_ended)
+            && self.listening_since.elapsed() > STUCK_AFTER;
+        if did_stop || has_ended {
             self.listen = None;
         }
         if self.listen.is_none()
@@ -323,16 +327,6 @@ impl Monitor {
         {
             self.listen = Listen::start(device).ok();
             self.listening_since = Instant::now();
-        }
-    }
-
-    /// Without any stream nobody can tell, so what was found last stays.
-    fn compare_versions(&mut self, device_key: &str, cx: &mut Context<Self>) {
-        let other_version_runs = self.live.is_none()
-            && (self.other_version_runs || Live::is_other_version_there(Scope::System, device_key));
-        if other_version_runs != self.other_version_runs {
-            self.other_version_runs = other_version_runs;
-            cx.emit(OtherVersionRuns(other_version_runs));
         }
     }
 }

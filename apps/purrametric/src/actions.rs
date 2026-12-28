@@ -46,8 +46,31 @@ pub fn set_up_device(studio: &Entity<Studio>, device: Device, cx: &mut App) {
             SetupTask::Attach(vec![device.id.clone()]),
         ),
     };
+    studio.update(cx, |studio, _| studio.prepare_device(&device.id));
+    work_on(studio, device, work, task, cx);
+}
+
+/// Restarts Windows' sound, so that it runs the audio part of this version.
+pub fn restart_audio(studio: &Entity<Studio>, device: Device, cx: &mut App) {
+    if studio.read(cx).being_set_up.is_none() {
+        work_on(
+            studio,
+            device,
+            SetupWork::RestartAudio,
+            SetupTask::RestartAudio,
+            cx,
+        );
+    }
+}
+
+fn work_on(
+    studio: &Entity<Studio>,
+    device: Device,
+    work: SetupWork,
+    task: SetupTask,
+    cx: &mut App,
+) {
     studio.update(cx, |studio, cx| {
-        studio.prepare_device(&device.id);
         studio.being_set_up = Some((device.id.clone(), work));
         cx.notify();
     });
@@ -60,8 +83,13 @@ pub fn set_up_device(studio: &Entity<Studio>, device: Device, cx: &mut App) {
                     studio.turn_on(&device, cx);
                     studio.tell("Repaired. The sound goes through Purrametric again.");
                 }
+                (Ok(()), SetupWork::RestartAudio) => studio.audio_restarted(),
                 (Err(Problem::Refused), _) => {
                     studio.tell("Windows didn't get your permission, so nothing changed.");
+                }
+                (Err(Problem::Failed(reason)), SetupWork::RestartAudio) => {
+                    studio.warn(format!("Windows' sound couldn't be restarted. {reason}"));
+                    studio.show_window();
                 }
                 (Err(Problem::Failed(reason)), _) => {
                     studio.warn(format!("{} couldn't be set up. {reason}", device.name));

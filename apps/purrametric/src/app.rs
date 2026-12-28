@@ -43,6 +43,7 @@ pub enum AppEvent {
     TogglePopup(Area),
     ClosePopup,
     DevicesChanged,
+    AudioRestarted,
     HostReport {
         device: String,
         generation: u64,
@@ -128,10 +129,12 @@ pub fn start(start: Start, instance: win::OnlyInstance, cx: &mut App) -> Result<
     cx.subscribe(&monitor, {
         let studio = studio.clone();
         move |_, OtherVersionRuns(runs), cx| {
-            studio.update(cx, |studio, cx| {
-                studio.other_version_runs = *runs;
-                cx.notify();
-            });
+            if studio.read(cx).other_version_runs != *runs {
+                studio.update(cx, |studio, cx| {
+                    studio.other_version_runs = *runs;
+                    cx.notify();
+                });
+            }
         }
     })
     .detach();
@@ -241,6 +244,9 @@ impl Desk {
                 let search = cx.background_executor().spawn(async { find_hardware() });
                 let hardware = search.await?;
                 (self.studio).update(cx, |studio, cx| studio.set_hardware(hardware, cx));
+            }
+            AppEvent::AudioRestarted => {
+                self.monitor.update(cx, |monitor, _| monitor.stop());
             }
             AppEvent::HostReport {
                 device,

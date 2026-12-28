@@ -44,6 +44,7 @@ pub enum Undo {
 pub enum SetupWork {
     Attach,
     Repair,
+    RestartAudio,
 }
 
 struct Step {
@@ -77,6 +78,7 @@ pub struct Studio {
     pub being_set_up: Option<(String, SetupWork)>,
     /// Windows' audio engine runs the audio part of another version, which ignores our settings.
     pub other_version_runs: bool,
+    pub has_restarted_audio: bool,
     /// What didn't work, until somebody has read it.
     pub problems: Vec<SharedString>,
     pub remark: Option<Remark>,
@@ -109,6 +111,7 @@ impl Studio {
             accepted_neighbours: HashSet::new(),
             being_set_up: None,
             other_version_runs: false,
+            has_restarted_audio: false,
             problems: Vec::new(),
             remark: None,
             hosts,
@@ -174,6 +177,13 @@ impl Studio {
     /// Looks at the devices again, after changing something about them.
     pub fn look_again(&self) {
         let _ = self.events.unbounded_send(AppEvent::DevicesChanged);
+    }
+
+    /// All streams have ended, the monitor's too.
+    pub fn audio_restarted(&mut self) {
+        self.other_version_runs = false;
+        self.has_restarted_audio = true;
+        let _ = self.events.unbounded_send(AppEvent::AudioRestarted);
     }
 
     pub fn show_window(&self) {

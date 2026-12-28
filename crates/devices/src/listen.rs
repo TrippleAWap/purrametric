@@ -39,6 +39,11 @@ impl Listen {
             thread: Some(thread),
         })
     }
+
+    /// Whether the device gave no sound, or stopped giving any.
+    pub fn has_ended(&self) -> bool {
+        self.thread.as_ref().is_none_or(JoinHandle::is_finished)
+    }
 }
 
 impl Drop for Listen {

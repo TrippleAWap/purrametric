@@ -150,6 +150,7 @@ pub fn run_setup(task: &Task) -> Result<(), Problem> {
         Task::Attach(devices) => set_up.extend(devices.iter().cloned()),
         Task::Detach(devices) => set_up.retain(|device| !devices.contains(device)),
         Task::Repair => IS_REPAIRED.store(true, Ordering::Relaxed),
+        Task::RestartAudio => {}
         Task::Uninstall => set_up.clear(),
     }
     Ok(())
