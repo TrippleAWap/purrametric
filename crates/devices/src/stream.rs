@@ -323,7 +323,7 @@ fn open(device_id: &str, extra_flags: u32) -> Result<IAudioClient> {
     }
 }
 
-fn stereo_float() -> WAVEFORMATEXTENSIBLE {
+pub(crate) fn stereo_float() -> WAVEFORMATEXTENSIBLE {
     let bytes_per_frame = (CHANNELS * size_of::<f32>()) as u16;
     WAVEFORMATEXTENSIBLE {
         Format: WAVEFORMATEX {
