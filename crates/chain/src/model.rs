@@ -14,7 +14,7 @@ pub enum Flow {
 }
 
 /// Everything done to a device's sound, in this order: noise suppression, pitch, EQ, plugins,
-/// soundboard, output.
+/// soundboard and other programs' sound, output.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Chain {
@@ -24,7 +24,27 @@ pub struct Chain {
     pub eq: Eq,
     pub plugins: Vec<Plugin>,
     pub soundboard: Soundboard,
+    pub app_audio: AppAudio,
     pub route: Route,
+}
+
+impl Chain {
+    /// What is left to do when the hidden parts are off.
+    pub fn shown_only(&self, shown: &Shown) -> Chain {
+        let mut chain = self.clone();
+        chain.noise.enabled &= shown.noise;
+        chain.pitch.enabled &= shown.pitch;
+        chain.eq.enabled &= shown.eq;
+        if !shown.plugins {
+            chain
+                .plugins
+                .iter_mut()
+                .for_each(|plugin| plugin.enabled = false);
+        }
+        chain.soundboard.enabled &= shown.soundboard;
+        chain.app_audio.enabled &= shown.app_audio;
+        chain
+    }
 }
 
 /// How voices are told from noise.
@@ -225,6 +245,10 @@ pub struct SoundButton {
     /// while another program is in front. Empty for none.
     #[serde(default)]
     pub shortcut: Vec<u16>,
+    /// How much faster than recorded it plays, from `MIN_SPEED` to `MAX_SPEED`. Faster also
+    /// sounds higher.
+    #[serde(default = "SoundButton::usual_speed")]
+    pub speed: f32,
 }
 
 impl SoundButton {
@@ -239,11 +263,35 @@ impl SoundButton {
             start_seconds: 0.0,
             end_seconds: None,
             shortcut: Vec::new(),
+            speed: SoundButton::usual_speed(),
         }
     }
 
     fn usual_volume() -> f32 {
         1.0
+    }
+
+    fn usual_speed() -> f32 {
+        1.0
+    }
+
+    pub const MIN_SPEED: f32 = 0.5;
+    pub const MAX_SPEED: f32 = 2.0;
+
+    /// Within range, for values read from files somebody else may have written.
+    pub fn speed(&self) -> f32 {
+        if self.speed.is_finite() {
+            self.speed
+                .clamp(SoundButton::MIN_SPEED, SoundButton::MAX_SPEED)
+        } else {
+            1.0
+        }
+    }
+
+    /// How long the clip plays, when the file is this long.
+    pub fn played_seconds(&self, file_seconds: f64) -> f64 {
+        let end = self.end_seconds.unwrap_or(file_seconds).min(file_seconds);
+        (end - self.start_seconds).max(0.0) / f64::from(self.speed())
     }
 
     pub fn gain(&self) -> f32 {
@@ -256,6 +304,60 @@ impl SoundButton {
 
     pub fn is_trimmed(&self) -> bool {
         self.start_seconds > 0.0 || self.end_seconds.is_some()
+    }
+}
+
+/// What other programs play, put into a microphone, as streaming apps do.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct AppAudio {
+    pub enabled: bool,
+    pub apps: Vec<AppSource>,
+}
+
+impl AppAudio {
+    /// The most programs that can be heard at once.
+    pub const MOST: usize = 8;
+
+    /// Whether there is anything to hear.
+    pub fn is_on(&self) -> bool {
+        self.enabled && !self.apps.is_empty()
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct AppSource {
+    /// The name of its program file in lower case, such as `spotify.exe`. Every running copy of it
+    /// is heard.
+    pub exe: String,
+    /// What people call it.
+    pub name: String,
+    /// From 0 to 2, evenly spread for the ear, where 1 leaves it as it is.
+    #[serde(default = "AppSource::usual_volume")]
+    pub volume: f32,
+}
+
+impl AppSource {
+    pub const MAX_VOLUME: f32 = 2.0;
+
+    pub fn new(exe: String, name: String) -> AppSource {
+        AppSource {
+            exe,
+            name,
+            volume: AppSource::usual_volume(),
+        }
+    }
+
+    fn usual_volume() -> f32 {
+        1.0
+    }
+
+    pub fn gain(&self) -> f32 {
+        if self.volume.is_finite() {
+            self.volume.clamp(0.0, AppSource::MAX_VOLUME).powi(2)
+        } else {
+            1.0
+        }
     }
 }
 
@@ -325,6 +427,32 @@ pub struct Settings {
     pub plugin_folders: Vec<PathBuf>,
     /// By device id.
     pub devices: BTreeMap<String, DeviceSettings>,
+    pub shown: Shown,
+}
+
+/// Which parts of a device's rack are shown. A hidden one is off too, wherever it is turned on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Shown {
+    pub noise: bool,
+    pub pitch: bool,
+    pub eq: bool,
+    pub plugins: bool,
+    pub soundboard: bool,
+    pub app_audio: bool,
+}
+
+impl Default for Shown {
+    fn default() -> Self {
+        Shown {
+            noise: true,
+            pitch: true,
+            eq: true,
+            plugins: true,
+            soundboard: true,
+            app_audio: true,
+        }
+    }
 }
 
 impl Default for Settings {
@@ -336,6 +464,49 @@ impl Default for Settings {
             selected: None,
             plugin_folders: Vec::new(),
             devices: BTreeMap::new(),
+            shown: Shown::default(),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn hidden_parts_are_off() {
+        let mut chain = Chain::default();
+        chain.noise.enabled = true;
+        chain.pitch.enabled = true;
+        chain.soundboard.enabled = true;
+        chain.app_audio.enabled = true;
+        chain.plugins.push(Plugin {
+            id: "a".into(),
+            name: "A".into(),
+            vendor: String::new(),
+            format: PluginFormat::Vst3,
+            path: PathBuf::new(),
+            class_id: String::new(),
+            enabled: true,
+        });
+        let shown = Shown {
+            noise: false,
+            plugins: false,
+            soundboard: false,
+            ..Shown::default()
+        };
+        let left = chain.shown_only(&shown);
+        assert!(!left.noise.enabled && !left.plugins[0].enabled && !left.soundboard.enabled);
+        assert!(left.pitch.enabled && left.eq.enabled && left.app_audio.enabled);
+        assert_eq!(chain.shown_only(&Shown::default()), chain);
+    }
+
+    #[test]
+    fn settings_from_before_keep_everything_shown_and_at_usual_speed() {
+        let sound = r#"{"id": "1", "name": "Boo", "path": "boo.wav"}"#;
+        let sound: SoundButton = serde_json::from_str(sound).unwrap();
+        assert_eq!(sound.speed(), 1.0);
+        let settings: Settings = serde_json::from_str(r#"{"theme": "plum"}"#).unwrap();
+        assert_eq!(settings.shown, Shown::default());
     }
 }

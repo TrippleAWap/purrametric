@@ -422,7 +422,7 @@ mod tests {
             gain: 1.0,
             listen: false,
         };
-        board.set(&device, Some(settings));
+        board.set(&device, Some(settings), Vec::new());
         let file = concat!(
             env!("CARGO_MANIFEST_DIR"),
             "/../../crates/sounds/tests/files/tone.flac"

@@ -66,6 +66,7 @@ impl Host {
                 gain,
                 listen: false,
             }),
+            apps: Vec::new(),
         };
         self.send(&request);
     }
@@ -77,6 +78,7 @@ impl Host {
             start_seconds: 0.0,
             end_seconds: None,
             gain: 1.0,
+            speed: 1.0,
         });
     }
 

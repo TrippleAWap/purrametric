@@ -741,6 +741,7 @@ impl Studio {
             start_seconds: sound.start_seconds,
             end_seconds: sound.end_seconds,
             gain: sound.gain(),
+            speed: sound.speed(),
         };
         self.hosts.send(device, &request);
     }
@@ -753,6 +754,7 @@ impl Studio {
 
     fn has_sounds_on(&self, device: &str) -> bool {
         self.is_on(device)
+            && self.settings.shown.soundboard
             && (self.settings.devices.get(device))
                 .is_some_and(|it| it.flow == Flow::Recording && it.chain.soundboard.is_on())
     }
@@ -945,7 +947,7 @@ impl Studio {
         let Some(device) = self.settings.devices.get(id) else {
             return;
         };
-        let sound = Sound::of(&device.chain);
+        let sound = Sound::of(&device.chain.shown_only(&self.settings.shown));
         // With a virtual microphone the host does it all, and the real one stays as it is.
         let written = if device.chain.route.to_virtual_mic && device.flow == Flow::Recording {
             self.write_sound(link::device_key(id), &Sound::default())
@@ -988,7 +990,7 @@ impl Studio {
     fn sync_hosts(&mut self) {
         let is_there = |id: &str| self.devices.iter().any(|device| device.id == id);
         let wanted = (self.settings.devices.iter()).filter(|(id, _)| is_there(id));
-        if let Err(error) = self.hosts.sync(wanted) {
+        if let Err(error) = self.hosts.sync(wanted, &self.settings.shown) {
             self.warn(format!("The plugin host couldn't start: {error}"));
         }
         self.sync_shortcuts();

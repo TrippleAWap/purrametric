@@ -23,6 +23,9 @@ pub enum Request {
         /// Off when `None`.
         #[serde(default)]
         soundboard: Option<SoundboardSettings>,
+        /// What other programs play, to put into the microphone. Off when empty.
+        #[serde(default)]
+        apps: Vec<AppSettings>,
     },
     /// Starts a sound, or stops it if it plays.
     PressSound {
@@ -35,6 +38,9 @@ pub enum Request {
         end_seconds: Option<f64>,
         /// What it is multiplied with, on top of the soundboard's gain.
         gain: f32,
+        /// How much faster than recorded it plays.
+        #[serde(default = "usual_speed")]
+        speed: f32,
     },
     /// Also changes a sound that plays.
     SoundGain {
@@ -52,6 +58,17 @@ pub enum Request {
     ReloadState {
         plugin: String,
     },
+}
+
+fn usual_speed() -> f32 {
+    1.0
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct AppSettings {
+    /// See [`crate::AppSource::exe`].
+    pub exe: String,
+    pub gain: f32,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
