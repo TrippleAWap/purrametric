@@ -8,4 +8,5 @@ publish = false
 [dependencies]
 chain.workspace = true
 dpdfnet.workspace = true
+realfft = "3"
 rnnoise.workspace = true

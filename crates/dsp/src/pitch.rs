@@ -1,48 +1,38 @@
-use std::f32::consts::PI;
+mod fourier;
+mod kernel;
+mod slices;
+mod voicing;
 
 use crate::Ramp;
+use slices::Slices;
 
-/// How far back the read heads sweep. Longer smears words, shorter makes voices buzz.
-const WINDOW_SECONDS: f64 = 0.04;
 const FADE_SECONDS: f64 = 0.02;
-/// The interpolation needs this many newer frames than the place it reads.
-const NEWER_FRAMES: usize = 2;
 
-/// Makes a sound higher or lower and keeps its speed. Two heads read the recent sound at another
-/// speed than it was written. Each sweeps across a short window and fades out where it jumps back,
-/// while the other, half a window away, takes over. Costs nothing while it is off.
+/// Makes a sound higher or lower and keeps its speed. Costs nothing while it is off.
 ///
 /// Only [`PitchShifter::new`] allocates.
 pub struct PitchShifter {
     channels: usize,
-    /// The last frames, interleaved, as a ring.
-    history: Box<[f32]>,
-    history_frames: usize,
-    newest: usize,
-    window_frames: f32,
-    /// Where the first head is in the window, from 0 to 1. The second is half a window on.
-    sweep: f32,
-    sweep_step: f32,
+    slices: Slices,
+    /// The hop that is played while the next one is heard into its place.
+    hop: Box<[f32]>,
+    hop_frame: usize,
     /// 0 is the original sound, 1 the shifted one.
     mix: Ramp,
     is_on: bool,
-    /// The history has to fill before the heads read anything but silence.
+    /// The first slice has to come out before there is anything but silence to hear.
     frames_until_mixed: usize,
 }
 
 impl PitchShifter {
     pub fn new(sample_rate: u32, channels: usize, semitones: Option<f32>) -> PitchShifter {
         let rate = f64::from(sample_rate);
-        let window_frames = (WINDOW_SECONDS * rate).round() as usize;
-        let history_frames = window_frames + NEWER_FRAMES + 2;
+        let slices = Slices::new(rate, channels);
         let mut shifter = PitchShifter {
             channels,
-            history: vec![0.0; history_frames * channels].into_boxed_slice(),
-            history_frames,
-            newest: 0,
-            window_frames: window_frames as f32,
-            sweep: 0.0,
-            sweep_step: 0.0,
+            hop: vec![0.0; slices.hop() * channels].into_boxed_slice(),
+            slices,
+            hop_frame: 0,
             mix: Ramp::new(
                 if semitones.is_some() { 1.0 } else { 0.0 },
                 rate,
@@ -62,27 +52,22 @@ impl PitchShifter {
             self.mix.set(0.0);
             return;
         };
-        let speed = 2f32.powf(semitones / 12.0);
-        self.sweep_step = (1.0 - speed) / self.window_frames;
+        self.slices.set_speed((f64::from(semitones) / 12.0).exp2());
         self.mix.set(1.0);
         if was_idle {
             self.reset();
-            self.frames_until_mixed = self.history_frames;
+            self.frames_until_mixed = self.slices.latency();
         }
     }
 
-    /// On average, the heads read this far behind.
     pub fn latency_frames(&self) -> usize {
-        if self.is_on {
-            NEWER_FRAMES + self.window_frames as usize / 2
-        } else {
-            0
-        }
+        if self.is_on { self.slices.latency() } else { 0 }
     }
 
     pub fn reset(&mut self) {
-        self.history.fill(0.0);
-        self.sweep = 0.0;
+        self.slices.silence();
+        self.hop.fill(0.0);
+        self.hop_frame = 0;
     }
 
     pub fn is_idle(&self) -> bool {
@@ -91,51 +76,25 @@ impl PitchShifter {
 
     pub fn process(&mut self, interleaved: &mut [f32]) {
         for frame in interleaved.chunks_exact_mut(self.channels) {
-            self.newest = (self.newest + 1) % self.history_frames;
-            let start = self.newest * self.channels;
-            self.history[start..start + self.channels].copy_from_slice(frame);
-
             let mix = if self.frames_until_mixed > 0 {
                 self.frames_until_mixed -= 1;
                 0.0
             } else {
                 self.mix.next_gain()
             };
-            let first = self.sweep;
-            let second = (first + 0.5).fract();
-            for (channel, sample) in frame.iter_mut().enumerate() {
-                let shifted = self.head(first, channel) + self.head(second, channel);
+            let start = self.hop_frame * self.channels;
+            let held = &mut self.hop[start..start + self.channels];
+            for (sample, held) in frame.iter_mut().zip(held) {
+                let shifted = std::mem::replace(held, *sample);
                 *sample += mix * (shifted - *sample);
             }
-            self.sweep = (self.sweep + self.sweep_step).rem_euclid(1.0);
+            self.hop_frame += 1;
+            if self.hop_frame == self.slices.hop() {
+                self.hop_frame = 0;
+                self.slices.process(&mut self.hop);
+            }
         }
     }
-
-    /// What one head hears, faded so that the two always add up to the full sound.
-    fn head(&self, sweep: f32, channel: usize) -> f32 {
-        let fade = (PI * sweep).sin();
-        let delay = NEWER_FRAMES as f32 + sweep * self.window_frames;
-        let whole = delay.floor();
-        let share = delay - whole;
-        let behind = whole as usize;
-        let at = |frames_back: usize| {
-            let frame = (self.newest + self.history_frames - frames_back) % self.history_frames;
-            self.history[frame * self.channels + channel]
-        };
-        let (newer, near, far, older) =
-            (at(behind - 1), at(behind), at(behind + 1), at(behind + 2));
-        fade * fade * hermite(newer, near, far, older, share)
-    }
-}
-
-/// The value `share` of the way from `near` to `far`, along a curve through all four points.
-fn hermite(newer: f32, near: f32, far: f32, older: f32, share: f32) -> f32 {
-    let slope_near = 0.5 * (far - newer);
-    let slope_far = 0.5 * (older - near);
-    let step = far - near;
-    let curve = slope_near + slope_far - 2.0 * step;
-    let bend = 3.0 * step - 2.0 * slope_near - slope_far;
-    ((curve * share + bend) * share + slope_near) * share + near
 }
 
 #[cfg(test)]
@@ -152,8 +111,8 @@ mod tests {
             .collect()
     }
 
-    /// How strong `frequency` is in the sound. Measured in pieces shorter than the window,
-    /// because the phase jumps wherever one head takes over from the other.
+    /// How strong `frequency` is in the sound. Measured in short pieces, because
+    /// the phase may drift.
     fn strength(sound: &[f32], frequency: f64) -> f64 {
         const PIECE: usize = 1200;
         let step = frequency / f64::from(RATE) * TAU;
@@ -224,5 +183,130 @@ mod tests {
             .map(|pair| (pair[1] - pair[0]).abs())
             .fold(0.0, f32::max);
         assert!(biggest_step < 0.05, "stepped by {biggest_step}");
+    }
+
+    /// Glottal pulses through two resonances: an "ah" that repeats exactly.
+    fn vowel(hz: f64, frames: usize) -> Vec<f32> {
+        let period = f64::from(RATE) / hz;
+        let resonances = [(700.0, 80.0), (1200.0, 100.0)];
+        let mut memory = [[0.0f64; 2]; 2];
+        let mut until_pulse = 0.0;
+        let mut sound: Vec<f32> = (0..frames)
+            .map(|_| {
+                let is_pulse = until_pulse <= 0.0;
+                until_pulse += if is_pulse { period - 1.0 } else { -1.0 };
+                let mut sample = if is_pulse { -1.0 } else { 0.0 };
+                for ((frequency, bandwidth), [one, two]) in resonances.into_iter().zip(&mut memory)
+                {
+                    let radius = (-0.5 * TAU * bandwidth / f64::from(RATE)).exp();
+                    let turn = 2.0 * radius * (TAU * frequency / f64::from(RATE)).cos();
+                    sample += turn * *one - radius * radius * *two;
+                    (*one, *two) = (sample, *one);
+                }
+                sample as f32
+            })
+            .collect();
+        let peak = sound.iter().fold(0.0f32, |peak, x| peak.max(x.abs()));
+        sound.iter_mut().for_each(|x| *x *= 0.4 / peak);
+        sound
+    }
+
+    fn rms(sound: &[f32]) -> f32 {
+        (sound.iter().map(|x| x * x).sum::<f32>() / sound.len() as f32).sqrt()
+    }
+
+    /// Whatever doesn't repeat in a voice that repeated exactly is heard as grain.
+    #[test]
+    fn a_clean_voice_gets_no_grain() {
+        for (semitones, period) in [(12.0, 192), (-12.0, 768)] {
+            let mut sound = vowel(125.0, 96_000);
+            PitchShifter::new(RATE, 1, Some(semitones)).process(&mut sound);
+            let settled = &sound[48_000..];
+            let grain: Vec<f32> = (settled.iter().zip(&settled[period..]))
+                .map(|(now, later)| now - later)
+                .collect();
+            let share = rms(&grain) / rms(settled);
+            assert!(share < 0.05, "{semitones} semitones: {share} is grain");
+        }
+    }
+
+    #[test]
+    fn sounds_stay_at_their_place_between_the_channels() {
+        let (left, right) = (vowel(125.0, 48_000), sine(660.0, 48_000));
+        let mut sound: Vec<f32> = (left.iter().zip(&right))
+            .flat_map(|(voice, tone)| [voice + tone, 0.5 * voice - tone])
+            .collect();
+        let mut only_voice: Vec<f32> = left.iter().flat_map(|voice| [*voice, -voice]).collect();
+        PitchShifter::new(RATE, 2, Some(4.0)).process(&mut only_voice);
+        let (frames, _) = only_voice.as_chunks::<2>();
+        assert!(
+            frames
+                .iter()
+                .all(|[left, right]| (left + right).abs() < 1e-5)
+        );
+        assert!(
+            rms(&only_voice[48_000..]) > 0.5 * rms(&left),
+            "opposite channels cancelled out"
+        );
+
+        PitchShifter::new(RATE, 2, Some(4.0)).process(&mut sound);
+        let (frames, _) = sound[48_000..].as_chunks::<2>();
+        let tone_only: Vec<f32> = frames.iter().map(|[l, r]| l - 2.0 * r).collect();
+        let voice_only: Vec<f32> = frames.iter().map(|[l, r]| l + r).collect();
+        let higher = 660.0 * 2f64.powf(4.0 / 12.0);
+        let (tone, leak) = (strength(&tone_only, higher), strength(&voice_only, higher));
+        assert!(leak < 0.05 * tone, "the tone moved: {leak} of {tone}");
+    }
+
+    #[test]
+    fn a_broken_sample_passes() {
+        let mut shifter = PitchShifter::new(RATE, 1, Some(3.0));
+        let mut sound = sine(220.0, 48_000);
+        sound[9_600] = f32::NAN;
+        sound[9_700] = f32::INFINITY;
+        shifter.process(&mut sound);
+        assert!(sound[24_000..].iter().all(|sample| sample.is_finite()));
+        assert!(rms(&sound[24_000..]) > 0.2);
+    }
+
+    #[test]
+    fn the_sound_comes_out_as_late_as_it_says() {
+        let mut shifter = PitchShifter::new(RATE, 1, Some(0.01));
+        let input = vowel(125.0, 48_000);
+        let mut output = input.clone();
+        shifter.process(&mut output);
+        let likeness = |delay: usize| -> f32 {
+            (output[delay..].iter().zip(&input))
+                .map(|(a, b)| a * b)
+                .sum()
+        };
+        let latency = shifter.latency_frames();
+        let best =
+            (latency - 190..latency + 190).max_by(|a, b| likeness(*a).total_cmp(&likeness(*b)));
+        assert!(
+            best.unwrap().abs_diff(latency) < 48,
+            "{best:?} instead of {latency}"
+        );
+    }
+
+    #[test]
+    fn every_rate_and_channel_count_works() {
+        for rate in [8_000, 16_000, 44_100, 96_000, 192_000] {
+            for channels in [1, crate::MAX_CHANNELS] {
+                for semitones in [-12.0, 12.0] {
+                    let mut shifter = PitchShifter::new(rate, channels, Some(semitones));
+                    let mut sound: Vec<f32> = (0..rate as usize / 2)
+                        .map(|i| (0.3 * (i as f64 * 200.0 / f64::from(rate) * TAU).sin()) as f32)
+                        .flat_map(|sample| std::iter::repeat_n(sample, channels))
+                        .collect();
+                    shifter.process(&mut sound);
+                    let level = rms(&sound[sound.len() / 2..]);
+                    assert!(
+                        (0.17..0.25).contains(&level),
+                        "{rate} Hz, {channels}: {level}"
+                    );
+                }
+            }
+        }
     }
 }

@@ -43,7 +43,7 @@ A click on the icon next to the clock opens a small window with your devices and
   equalizer work without it.
 - **Noise suppression delays the sound**, by about 60 ms with *Clear* and 20 ms with *Light*. If
   you hear crackling on a slow PC, choose *Light*.
-- **Pitch delays the sound** by about 20 ms while it is on.
+- **Pitch delays the sound** by about 35 ms while it is on.
 - **Plugins add a small delay**, about one block of sound (usually 10 ms) plus their own. Some
   virtual devices need a block or two more.
 - **Coming from Equalizer APO?** Purrametric takes its place on the devices you turn on, so the sound
