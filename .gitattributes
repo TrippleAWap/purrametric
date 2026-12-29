@@ -3,3 +3,8 @@
 *.ico binary
 *.f16 binary
 *.f32 binary
+*.mp3 binary
+*.ogg binary
+*.flac binary
+*.m4a binary
+*.wma binary

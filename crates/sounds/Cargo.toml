@@ -1,0 +1,21 @@
+[package]
+name = "sounds"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+chain.workspace = true
+claxon = { version = "0.4", default-features = false }
+devices.workspace = true
+dsp.workspace = true
+hound = "3"
+lewton = "0.10"
+link.workspace = true
+nanomp3 = "0.2"
+opus-pure = "0.2.7"
+windows.workspace = true
+
+[dev-dependencies]
+hound = "3"

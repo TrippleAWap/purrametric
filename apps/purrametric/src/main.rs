@@ -13,6 +13,7 @@ mod monitor;
 #[cfg(not(feature = "demo"))]
 mod neighbours;
 mod screen;
+mod shortcuts;
 mod studio;
 mod theme;
 mod tray;

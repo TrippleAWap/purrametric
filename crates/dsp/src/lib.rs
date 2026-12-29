@@ -15,6 +15,7 @@ pub use eq::Equalizer;
 pub use pitch::PitchShifter;
 pub use processor::Processor;
 pub use ramp::Ramp;
+pub use resample::Resampler;
 pub use sound::Sound;
 pub use stretch::Stretch;
 

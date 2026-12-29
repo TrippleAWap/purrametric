@@ -5,6 +5,7 @@
 
 mod admin;
 mod blame;
+mod board;
 mod host;
 mod pipe;
 mod process;

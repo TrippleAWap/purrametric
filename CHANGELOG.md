@@ -1,5 +1,21 @@
 # Changelog
 
+## Unreleased
+
+**Soundboard**
+- Microphones have a **Soundboard** now, below the plugins. Add sound files, or drop them
+  there, and press one to play it to everybody who hears you. Pressing it again stops it.
+- It plays MP3, WAV, OGG, Opus and FLAC, and what Windows can decode, such as M4A, WMA and the sound
+  of MP4 videos.
+- **Hear sounds** also plays them on your speakers or headphones.
+- Each sound can have **keys** of its own: any keys held together, as many as you like. They also
+  work while you're in a game, which still gets the keys. **Stop all** can have keys too.
+- A new sound opens in an editor: drag the handles on its waveform to choose the part that plays,
+  and **Listen** to it first. Right-click a sound later to change its volume, or to open the editor
+  again.
+- While it is on, the microphone's sound comes about 10 ms later, unless you use plugins, which do
+  the same.
+
 ## 0.3.0
 
 **Pitch**

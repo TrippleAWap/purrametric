@@ -21,6 +21,9 @@ const PLUGINS: u32 = 1 << 2;
 /// DLLs from before there was a choice don't look at this and always use the light method.
 const LIGHT: u32 = 1 << 3;
 const PITCH: u32 = 1 << 4;
+/// DLLs from before there was a soundboard don't look at this. They get its sounds too, but not
+/// while the microphone brings no sound at all.
+const SOUNDBOARD: u32 = 1 << 5;
 
 const HEAD: usize = 5;
 const BAND: usize = 7;
@@ -126,7 +129,8 @@ fn encode(sound: &Sound) -> [u32; WORDS] {
         | flag(sound.gate, GATE)
         | flag(sound.plugins, PLUGINS)
         | flag(sound.method == NoiseMethod::Light, LIGHT)
-        | flag(sound.pitch.is_some(), PITCH);
+        | flag(sound.pitch.is_some(), PITCH)
+        | flag(sound.soundboard, SOUNDBOARD);
     words[1] = sound.bands().len() as u32;
     words[2] = sound.preamp.to_bits();
     words[3] = sound.noise.unwrap_or_default().to_bits();
@@ -186,6 +190,7 @@ fn decode(words: &[u32; WORDS]) -> Sound {
         NoiseMethod::Clear
     })
     .with_pitch(has(PITCH).then(|| number(words[4], -Pitch::MAX_SEMITONES, Pitch::MAX_SEMITONES)))
+    .with_soundboard(has(SOUNDBOARD))
 }
 
 #[cfg(test)]
@@ -207,6 +212,8 @@ mod tests {
             assert_eq!(decode(&encode(&sound)), sound);
             let shifted = sound.with_pitch(Some(-3.5));
             assert_eq!(decode(&encode(&shifted)), shifted);
+            let with_sounds = Sound::new(None, false, 0.0, false, &bands).with_soundboard(true);
+            assert_eq!(decode(&encode(&with_sounds)), with_sounds);
         }
     }
 

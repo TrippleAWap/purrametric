@@ -64,6 +64,13 @@ impl NumberField {
         self
     }
 
+    pub fn set_range(&mut self, low: f32, high: f32, cx: &mut Context<Self>) {
+        if (self.low, self.high) != (low, high) {
+            (self.low, self.high) = (low, high);
+            cx.notify();
+        }
+    }
+
     pub fn show(&mut self, value: f32, cx: &mut Context<Self>) {
         if self.value != value {
             self.value = value;

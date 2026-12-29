@@ -13,8 +13,10 @@ pub struct Sound {
     pub pitch: Option<f32>,
     /// dB.
     pub preamp: f32,
-    /// Whether the plugin host takes part.
+    /// Whether the plugin host takes part, for plugins or for the soundboard.
     pub plugins: bool,
+    /// Whether sounds may start at any time, even while the device itself is silent.
+    pub soundboard: bool,
     bands: [Band; MAX_BANDS],
     band_count: usize,
 }
@@ -43,6 +45,7 @@ impl Sound {
             pitch: None,
             preamp,
             plugins,
+            soundboard: false,
             bands: kept,
             band_count,
         }
@@ -55,6 +58,12 @@ impl Sound {
 
     pub fn with_pitch(mut self, semitones: Option<f32>) -> Sound {
         self.pitch = semitones;
+        self
+    }
+
+    pub fn with_soundboard(mut self, is_on: bool) -> Sound {
+        self.plugins |= is_on;
+        self.soundboard = is_on;
         self
     }
 
@@ -78,6 +87,7 @@ impl Sound {
         )
         .with_method(chain.noise.method)
         .with_pitch(chain.pitch.shift())
+        .with_soundboard(chain.soundboard.is_on())
     }
 
     pub fn bands(&self) -> &[Band] {

@@ -22,6 +22,7 @@ rnnoise = { path = "crates/rnnoise" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 setup = { path = "crates/setup" }
+sounds = { path = "crates/sounds" }
 update = { path = "crates/update" }
 
 # Every feature any part of the workspace or GPUI uses. Compiling this crate takes longer than
@@ -49,6 +50,7 @@ windows = { version = "0.62", features = [
     "Win32_Media_Audio",
     "Win32_Media_Audio_Apo",
     "Win32_Media_KernelStreaming",
+    "Win32_Media_MediaFoundation",
     "Win32_Media_Multimedia",
     "Win32_Networking_WinHttp",
     "Win32_Security",

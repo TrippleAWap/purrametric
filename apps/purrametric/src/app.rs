@@ -44,6 +44,12 @@ pub enum AppEvent {
     ClosePopup,
     DevicesChanged,
     AudioRestarted,
+    /// The keys of a shortcut for sounds that were pressed.
+    Shortcut(Vec<u16>),
+    /// While a shortcut is recorded: all keys that are down, after another went down.
+    KeysHeld(Vec<u16>),
+    /// While a shortcut is recorded: the last key went up.
+    KeysReleased,
     HostReport {
         device: String,
         generation: u64,
@@ -247,6 +253,15 @@ impl Desk {
             }
             AppEvent::AudioRestarted => {
                 self.monitor.update(cx, |monitor, _| monitor.stop());
+            }
+            AppEvent::Shortcut(keys) => {
+                (self.studio).update(cx, |studio, cx| studio.shortcut_pressed(&keys, cx));
+            }
+            AppEvent::KeysHeld(keys) => {
+                (self.studio).update(cx, |studio, cx| studio.keys_held(keys, cx));
+            }
+            AppEvent::KeysReleased => {
+                (self.studio).update(cx, |studio, cx| studio.keys_released(cx));
             }
             AppEvent::HostReport {
                 device,

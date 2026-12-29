@@ -1,5 +1,5 @@
-//! Keeps a `purrametric-host.exe` running for every device that needs one: for its plugins, or to
-//! feed a virtual microphone.
+//! Keeps a `purrametric-host.exe` running for every device that needs one: for its plugins,
+//! for its soundboard, or to feed a virtual microphone.
 
 use std::collections::{HashMap, HashSet};
 use std::io::{self, BufReader, Write};
@@ -10,7 +10,7 @@ use std::process::{Child, ChildStdin, Command, Stdio};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
-use chain::message::{Report, Request, Routing, read_line, write_line};
+use chain::message::{Report, Request, Routing, SoundboardSettings, read_line, write_line};
 use chain::{DeviceSettings, Flow, Route};
 use futures::channel::mpsc::UnboundedSender;
 use windows::Win32::Foundation::HANDLE;
@@ -46,6 +46,8 @@ struct Host {
     /// The plugin that ran code nobody has vouched for yet.
     suspect: Option<String>,
     routing: Option<Routing>,
+    /// How often each sound plays. One that is started again fades out for a moment first.
+    sounds: HashMap<String, usize>,
 }
 
 impl Host {
@@ -163,13 +165,20 @@ impl Hosts {
         } else {
             (Vec::new(), Route::default())
         };
-        let has_work = chain.enabled && (feeds_virtual_mic || has_plugins);
+        let board = &chain.soundboard;
+        let has_soundboard = chain.enabled && board.is_on() && settings.flow == Flow::Recording;
+        let soundboard = has_soundboard.then(|| SoundboardSettings {
+            gain: board.gain(),
+            listen: board.listen,
+        });
+        let has_work = chain.enabled && (feeds_virtual_mic || has_plugins) || has_soundboard;
         (has_work || is_monitored).then(|| Request::Run {
             device: device.to_owned(),
             flow: settings.flow,
             plugins,
             route,
             monitor: is_monitored,
+            soundboard,
         })
     }
 
@@ -229,6 +238,7 @@ impl Hosts {
             plugins: HashMap::new(),
             suspect: None,
             routing: None,
+            sounds: HashMap::new(),
         })
     }
 
@@ -277,6 +287,13 @@ impl Hosts {
             Report::PluginCrashed { plugin } => host.suspect = Some(plugin),
             Report::EditorClosed { .. } => {}
             Report::Routing(routing) => host.routing = Some(routing),
+            Report::SoundStarted { sound } => *host.sounds.entry(sound).or_default() += 1,
+            Report::SoundEnded { sound } => {
+                if let Some(count) = host.sounds.get_mut(&sound) {
+                    *count = count.saturating_sub(1);
+                }
+            }
+            Report::SoundFailed { .. } => {}
         }
     }
 
@@ -302,6 +319,11 @@ impl Hosts {
 
     pub fn plugin_state(&self, device: &str, plugin: &str) -> Option<&PluginState> {
         self.by_device.get(device)?.plugins.get(plugin)
+    }
+
+    pub fn is_sound_playing(&self, device: &str, sound: &str) -> bool {
+        let host = self.by_device.get(device);
+        host.is_some_and(|host| host.sounds.get(sound).is_some_and(|count| *count > 0))
     }
 
     pub fn routing(&self, device: &str) -> Option<&Routing> {

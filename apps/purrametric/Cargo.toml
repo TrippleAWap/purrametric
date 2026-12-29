@@ -23,6 +23,7 @@ link.workspace = true
 raw-window-handle = "0.6"
 realfft = "3"
 setup.workspace = true
+sounds.workspace = true
 tray-icon = { version = "0.29", default-features = false }
 update.workspace = true
 windows.workspace = true

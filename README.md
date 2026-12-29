@@ -18,6 +18,9 @@ Windows, for all your programs at once. Free and open source, written in Rust.
   see the sound before and after while you change it.
 - **VST3 and VST2 plugins** run in a program of their own. If one crashes, your sound goes on without
   it, and Windows' audio isn't affected.
+- **Soundboard** for microphones: add MP3, M4A, WAV, OGG, FLAC and other files, or videos, and play
+  their sound to everybody who hears you, with buttons or with keys that also work while you're in a
+  game.
 - **Shares presets.** Save your equalizer and pitch as a file for friends or for Equalizer APO, and
   import files from Purrametric, Equalizer APO, Peace, AutoEq and REW.
 - **Virtual microphone**, if you want one: the finished sound can go into a virtual cable such as
@@ -39,13 +42,15 @@ A click on the icon next to the clock opens a small window with your devices and
   [below](#if-windows-blocks-it).
 - **Some sound can't be changed.** Programs that talk to the device directly (ASIO, or WASAPI in
   exclusive mode) go past every equalizer of this kind.
-- **Plugins and the virtual microphone need Purrametric running.** Noise suppression, pitch and the
+- **Plugins, the soundboard and the virtual microphone need Purrametric running.** Noise suppression, pitch and the
   equalizer work without it.
 - **Noise suppression delays the sound**, by about 60 ms with *Clear* and 20 ms with *Light*. If
   you hear crackling on a slow PC, choose *Light*.
 - **Pitch delays the sound** by about 35 ms while it is on.
 - **Plugins add a small delay**, about one block of sound (usually 10 ms) plus their own. Some
-  virtual devices need a block or two more.
+  virtual devices need a block or two more. So does the soundboard while it is on.
+- **Some programs filter out the soundboard**, because it isn't a voice. If your friends hear it badly
+  in Discord, turn off its noise suppression.
 - **Coming from Equalizer APO?** Purrametric takes its place on the devices you turn on, so the sound
   isn't changed twice, and puts it back when you remove a device in the settings.
 - Windows 10 version 2004 or newer, on x64 or Arm. Most plugins only exist for x64.
@@ -76,7 +81,7 @@ Windows lets each audio device have effects, which its audio engine runs itself.
 (an *audio processing object*), and it contains the noise suppression, the pitch and the equalizer.
 Plugins never run in there: a bug in one could silence the whole PC. The effect hands blocks of
 sound to a separate program through shared memory instead, and goes on without it when an answer
-comes late.
+comes late. That program also adds the soundboard's sounds.
 
 The noise suppression is [DPDFNet](https://github.com/ceva-ip/DPDFNet) by Ceva, run by an engine
 of our own, or [RNNoise](https://jmvalin.ca/demo/rnnoise/).

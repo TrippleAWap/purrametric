@@ -148,7 +148,7 @@ pub fn virtual_mic_name(studio: &Studio) -> Option<String> {
 
 pub fn add_plugin(studio: &Entity<Studio>, found: FoundPlugin, cx: &mut App) {
     let plugin = Plugin {
-        id: new_plugin_id(),
+        id: new_id(),
         name: found.name,
         vendor: found.vendor,
         format: found.format,
@@ -159,8 +159,8 @@ pub fn add_plugin(studio: &Entity<Studio>, found: FoundPlugin, cx: &mut App) {
     studio.update(cx, |studio, cx| studio.add_plugin(plugin, cx));
 }
 
-/// Random, so a new copy never picks up the settings of one that was removed.
-fn new_plugin_id() -> String {
+/// Random, so a new copy of a plugin never picks up the settings of one that was removed.
+pub fn new_id() -> String {
     format!("{:016x}", RandomState::new().build_hasher().finish())
 }
 
@@ -184,6 +184,20 @@ pub fn add_plugin_folder(studio: &Entity<Studio>, library: &Entity<Library>, cx:
             });
         });
         library.update(cx, |library, cx| library.refresh(true, cx));
+    });
+}
+
+pub fn add_sounds(studio: &Entity<Studio>, cx: &mut App) {
+    let options = PathPromptOptions {
+        files: true,
+        directories: false,
+        multiple: true,
+        prompt: None,
+    };
+    let studio = studio.clone();
+    let answer = cx.prompt_for_paths(options);
+    ask(answer, cx, move |files, cx| {
+        studio.update(cx, |studio, cx| studio.add_sounds(&files, cx));
     });
 }
 

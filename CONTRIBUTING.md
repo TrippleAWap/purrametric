@@ -8,7 +8,7 @@ Bug reports help most when they say which device it is, and what Windows shows f
 | Folder | What it is |
 |---|---|
 | `apps/purrametric` | the window and the icon next to the clock, made with GPUI |
-| `apps/host` | a second program for plugins, the virtual microphone and changes that need an administrator |
+| `apps/host` | a second program for plugins, the soundboard, the virtual microphone and changes that need an administrator |
 | `crates/apo` | the DLL that Windows' audio engine loads |
 | `crates/chain` | settings, presets, and the maths of filters |
 | `crates/dsp`, `crates/dpdfnet`, `crates/rnnoise` | equalizer and noise suppression |
@@ -16,6 +16,7 @@ Bug reports help most when they say which device it is, and what Windows shows f
 | `crates/setup` | adds the DLL to Windows and to devices, and removes it again |
 | `crates/devices` | audio devices, recording and playing |
 | `crates/plugins` | loads VST2 and VST3 |
+| `crates/sounds` | plays sound files for the soundboard |
 | `crates/import` | reads presets of other programs |
 | `crates/update`, `installer`, `tools/release` | updates and releases |
 

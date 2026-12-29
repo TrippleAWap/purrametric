@@ -6,6 +6,7 @@
 //! - `none`: no devices. `crowded`: a lot of everything, with long names.
 //! - `damaged`, `outdated`, `neighbour`, `trouble`: things that need a word.
 //! - `popup`: opens the popup instead of the window, and keeps it open.
+//! - `editor`: opens the editor of the first sound, as after adding it.
 //! - `quiet`: doesn't take the focus. `watched`: keeps moving behind other windows. `silent`:
 //!   nobody speaks.
 //! - `cream`, `plum`: another theme. `125`, `150`, `200`: scaling in percent.
@@ -18,7 +19,7 @@ use std::time::{Duration, Instant};
 use chain::message::FoundPlugin;
 use chain::{
     Band, Chain, DeviceSettings, FilterKind, Flow, Noise, Plugin, PluginFormat, Preset, Settings,
-    Theme, presets,
+    SoundButton, Soundboard, Theme, presets,
 };
 use devices::{Cable, Device, Kind};
 use dsp::Equalizer;
@@ -70,6 +71,30 @@ pub fn plugin_state(plugin: &str) -> &'static PluginState {
         "2" => &PLUGIN_SLOW,
         _ => &PLUGIN_LOADING,
     }
+}
+
+/// A made-up sound for the waveform: a few words, then a long note.
+pub fn peaks() -> sounds::Peaks {
+    let levels = (0..420).map(|step| {
+        let at = step as f32 / 100.0;
+        let words = (at * 9.0).sin().abs() * (at * 2.3).cos().abs();
+        let level = if at < 1.6 {
+            words
+        } else {
+            0.8 * (-(at - 1.6) * 0.9).exp()
+        };
+        level * (0.85 + 0.15 * (step as f32 * 1.7).sin())
+    });
+    sounds::Peaks {
+        levels: levels.collect(),
+        step_seconds: 0.01,
+        seconds: 4.2,
+    }
+}
+
+/// One of them does, for pictures.
+pub fn is_sound_playing(sound: &str) -> bool {
+    sound == "sound 2" && !has("silent")
 }
 
 /// Keeps everything away from the settings of a real installation, and starts anew each time.
@@ -295,6 +320,23 @@ pub fn settings() -> Settings {
         class_id: String::new(),
         enabled,
     };
+    let sound = |(number, name): (usize, &str)| SoundButton {
+        // A few have their own keys, for pictures.
+        shortcut: match number {
+            1 => vec![0x11, 0x10, 0x31],
+            2 => vec![0x11, 0x12, 0x41, 0x53],
+            _ => Vec::new(),
+        },
+        volume: if number == 3 { 1.4 } else { 1.0 },
+        start_seconds: if number == 1 { 0.62 } else { 0.0 },
+        end_seconds: (number == 1).then_some(3.1),
+        ..SoundButton::new(
+            format!("sound {number}"),
+            name.into(),
+            PathBuf::from(format!("C:/Sounds/{name}.mp3")),
+        )
+    };
+    let sounds = ["Air horn", "Applause", "Cat", "Drum roll", "Sad trombone"];
     let mut chain = Chain {
         enabled: true,
         noise: Noise {
@@ -306,9 +348,17 @@ pub fn settings() -> Settings {
             plugin("1", "Velvet Compressor", true),
             plugin("2", "Warm Tape", has("trouble")),
         ],
+        soundboard: Soundboard {
+            enabled: true,
+            sounds: (1..).zip(sounds).map(sound).collect(),
+            ..Soundboard::default()
+        },
         ..Chain::default()
     };
     if has("crowded") {
+        let name = "The whole intro of that one song everybody knows (extended version)";
+        let more = (6..30).map(|number| sound((number, name)));
+        chain.soundboard.sounds.extend(more);
         let name = "Vintage Broadcast Channel Strip with a Name That Goes On, Mk IV Deluxe";
         chain.plugins.push(plugin("3", name, true));
         chain.plugins.extend((4..12).map(|number| {

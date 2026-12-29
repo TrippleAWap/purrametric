@@ -14,7 +14,7 @@ pub enum Flow {
 }
 
 /// Everything done to a device's sound, in this order: noise suppression, pitch, EQ, plugins,
-/// output.
+/// soundboard, output.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Chain {
@@ -23,6 +23,7 @@ pub struct Chain {
     pub pitch: Pitch,
     pub eq: Eq,
     pub plugins: Vec<Plugin>,
+    pub soundboard: Soundboard,
     pub route: Route,
 }
 
@@ -160,6 +161,102 @@ pub struct Plugin {
     #[serde(default)]
     pub class_id: String,
     pub enabled: bool,
+}
+
+/// Sounds to play into a microphone.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Soundboard {
+    pub enabled: bool,
+    /// From 0 to 1, evenly spread for the ear. [`Soundboard::gain`] is what to multiply with.
+    pub volume: f32,
+    /// Also plays them on the default output.
+    pub listen: bool,
+    pub sounds: Vec<SoundButton>,
+    /// Stops all sounds. See [`SoundButton::shortcut`].
+    pub stop_shortcut: Vec<u16>,
+}
+
+impl Default for Soundboard {
+    fn default() -> Self {
+        Soundboard {
+            enabled: false,
+            volume: Soundboard::USUAL_VOLUME,
+            listen: true,
+            sounds: Vec::new(),
+            stop_shortcut: Vec::new(),
+        }
+    }
+}
+
+impl Soundboard {
+    /// Most sound files are much louder than a voice.
+    pub const USUAL_VOLUME: f32 = 0.7;
+
+    /// Whether there is anything to play.
+    pub fn is_on(&self) -> bool {
+        self.enabled && !self.sounds.is_empty()
+    }
+
+    pub fn gain(&self) -> f32 {
+        if self.volume.is_finite() {
+            self.volume.clamp(0.0, 1.0).powi(2)
+        } else {
+            0.0
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct SoundButton {
+    /// Tells two buttons with the same file apart.
+    pub id: String,
+    pub name: String,
+    pub path: PathBuf,
+    /// From 0 to 2, evenly spread for the ear, where 1 leaves the file as it is.
+    #[serde(default = "SoundButton::usual_volume")]
+    pub volume: f32,
+    #[serde(default)]
+    pub start_seconds: f64,
+    /// To the end of the file when `None`.
+    #[serde(default)]
+    pub end_seconds: Option<f64>,
+    /// Windows' virtual-key codes of the keys that play it when they are held together, also
+    /// while another program is in front. Empty for none.
+    #[serde(default)]
+    pub shortcut: Vec<u16>,
+}
+
+impl SoundButton {
+    pub const MAX_VOLUME: f32 = 2.0;
+
+    pub fn new(id: String, name: String, path: PathBuf) -> SoundButton {
+        SoundButton {
+            id,
+            name,
+            path,
+            volume: SoundButton::usual_volume(),
+            start_seconds: 0.0,
+            end_seconds: None,
+            shortcut: Vec::new(),
+        }
+    }
+
+    fn usual_volume() -> f32 {
+        1.0
+    }
+
+    pub fn gain(&self) -> f32 {
+        if self.volume.is_finite() {
+            self.volume.clamp(0.0, SoundButton::MAX_VOLUME).powi(2)
+        } else {
+            1.0
+        }
+    }
+
+    pub fn is_trimmed(&self) -> bool {
+        self.start_seconds > 0.0 || self.end_seconds.is_some()
+    }
 }
 
 /// Where the processed sound goes.

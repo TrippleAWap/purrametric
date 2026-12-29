@@ -265,7 +265,8 @@ impl Stage {
             let _ = send.send(routing);
         };
         let plugins = RackAudio::default();
-        let router = Router::start_at(places, microphone, job, plugins, report).unwrap();
+        let board = BoardAudio::default();
+        let router = Router::start_at(places, microphone, job, plugins, board, report).unwrap();
         (router, reports)
     }
 

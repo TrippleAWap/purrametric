@@ -16,6 +16,7 @@ plugins.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 setup.workspace = true
+sounds.workspace = true
 windows.workspace = true
 windows-core.workspace = true
 

@@ -18,6 +18,7 @@ use link::{Event, Wait};
 use windows::Win32::Foundation::E_ACCESSDENIED;
 use windows::core::Result as WindowsResult;
 
+use crate::board::BoardAudio;
 use crate::rack::RackAudio;
 use flow::{Effects, Fault, Flow, Handover, Way};
 use output::Output;
@@ -83,9 +84,10 @@ impl Router {
         microphone: &str,
         job: Job,
         plugins: RackAudio,
+        board: BoardAudio,
         report: impl Fn(Routing) + Send + 'static,
     ) -> io::Result<Router> {
-        Router::start_at(Places::default(), microphone, job, plugins, report)
+        Router::start_at(Places::default(), microphone, job, plugins, board, report)
     }
 
     fn start_at(
@@ -93,6 +95,7 @@ impl Router {
         microphone: &str,
         job: Job,
         plugins: RackAudio,
+        board: BoardAudio,
         report: impl Fn(Routing) + Send + 'static,
     ) -> io::Result<Router> {
         let stop = Arc::new(Event::new()?);
@@ -100,6 +103,7 @@ impl Router {
             microphone: microphone.to_owned(),
             job,
             plugins,
+            board,
             places,
             report: Box::new(report),
             last_report: None,
@@ -185,6 +189,7 @@ struct Supervisor {
     microphone: String,
     job: Job,
     plugins: RackAudio,
+    board: BoardAudio,
     places: Places,
     report: Box<dyn Fn(Routing) + Send>,
     last_report: Option<Routing>,
@@ -279,8 +284,13 @@ impl Supervisor {
 
         let capture = Capture::open(&self.microphone).map_err(|e| microphone(Trouble::from(&e)))?;
         let output = Output::open(&cable.playback).map_err(|e| cable_problem(Trouble::from(&e)))?;
-        let effects = Effects::new(&self.microphone, self.plugins.clone(), capture.is_mono())
-            .map_err(unexpected)?;
+        let effects = Effects::new(
+            &self.microphone,
+            self.plugins.clone(),
+            self.board.clone(),
+            capture.is_mono(),
+        )
+        .map_err(unexpected)?;
         let second = Arc::new(Handover::default());
         let flow = Flow::start(Way {
             capture,

@@ -18,6 +18,7 @@ use windows::Win32::System::Threading::{
 use windows::core::{Result as WindowsResult, w};
 
 use super::output::Output;
+use crate::board::BoardAudio;
 use crate::rack::{MAX_BLOCK, RackAudio};
 
 /// Devices bring 10 ms at a time.
@@ -43,13 +44,19 @@ pub struct Effects {
     settings: SettingsFile,
     settings_seen: Option<u32>,
     plugins: RackAudio,
+    board: BoardAudio,
     left: Box<[f32]>,
     right: Box<[f32]>,
     live: Live,
 }
 
 impl Effects {
-    pub fn new(device: &str, plugins: RackAudio, is_mono: bool) -> io::Result<Effects> {
+    pub fn new(
+        device: &str,
+        plugins: RackAudio,
+        board: BoardAudio,
+        is_mono: bool,
+    ) -> io::Result<Effects> {
         let settings = SettingsFile::open_or_create(&link::virtual_key(device))?;
         let settings_seen = settings.sequence();
         let sound = settings.read();
@@ -67,6 +74,7 @@ impl Effects {
             settings,
             settings_seen: sound.map(|_| settings_seen),
             plugins,
+            board,
             left: vec![0.0; MAX_BLOCK].into_boxed_slice(),
             right: vec![0.0; MAX_BLOCK].into_boxed_slice(),
             live,
@@ -106,9 +114,13 @@ impl Effects {
             }
         }
         self.plugins.process(left, right);
-        for ((l, r), pair) in left.iter().zip(&*right).zip(pairs) {
+        for sample in left.iter_mut().chain(&mut *right) {
             // One bad number from a plugin would stay in every filter that comes after.
-            *pair = [*l, *r].map(|sample| if sample.is_finite() { sample } else { 0.0 });
+            *sample = if sample.is_finite() { *sample } else { 0.0 };
+        }
+        self.board.mix(left, right, SAMPLE_RATE, false);
+        for ((l, r), pair) in left.iter().zip(&*right).zip(pairs) {
+            *pair = [*l, *r];
         }
 
         self.live.write_tap(Tap::After, sound, CHANNELS);
@@ -391,5 +403,49 @@ impl Drop for Priority {
             // SAFETY: from `raise`, on this same thread, and used once.
             let _ = unsafe { AvRevertMmThreadCharacteristics(handle) };
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use chain::message::SoundboardSettings;
+
+    use super::*;
+    use crate::board::Board;
+
+    #[test]
+    fn sounds_go_into_the_cable_too() {
+        let device = format!("test-cable-sounds-{}", std::process::id());
+        let plugins = RackAudio::default();
+        let mut board = Board::new(plugins.clone());
+        let settings = SoundboardSettings {
+            gain: 1.0,
+            listen: false,
+        };
+        board.set(&device, Some(settings));
+        let file = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../crates/sounds/tests/files/tone.flac"
+        );
+        for is_mono in [true, false] {
+            let mut effects =
+                Effects::new(&device, plugins.clone(), board.audio(), is_mono).unwrap();
+            let mut block = [0.0; USUAL_BLOCK * CHANNELS];
+            effects.process(&mut block, is_mono);
+            board.press("tone", file.as_ref(), sounds::Clip::default());
+            let mut loudest = [0.0f32; CHANNELS];
+            for _ in 0..80 {
+                block.fill(0.0);
+                effects.process(&mut block, is_mono);
+                for frame in block.as_chunks::<CHANNELS>().0 {
+                    loudest = std::array::from_fn(|side| loudest[side].max(frame[side].abs()));
+                }
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            // A cable has two sides, whatever the microphone has.
+            assert!((loudest[0] - 0.5).abs() < 0.01, "{loudest:?}");
+            assert!((loudest[1] - 0.25).abs() < 0.01, "{loudest:?}");
+        }
+        let _ = std::fs::remove_file(SettingsFile::path(&link::virtual_key(&device)));
     }
 }

@@ -1,4 +1,4 @@
-//! Runs the plugins of one device, and its virtual microphone if it has one.
+//! Runs the plugins of one device, its soundboard, and its virtual microphone if it has one.
 //!
 //! One thread owns all plugins and their windows, because plugins want that. Requests come in on
 //! another one, and the sound has a third.
@@ -12,13 +12,15 @@ use std::time::{Duration, Instant};
 
 use anyhow::Result;
 use chain::Flow;
-use chain::message::{Report, Request, Routing, read_line};
+use chain::message::{Report, Request, Routing, SoundboardSettings, read_line};
 use link::{Event, Scope};
+use sounds::Clip;
 use windows::Win32::UI::WindowsAndMessaging::{
     DispatchMessageW, MSG, MWMO_INPUTAVAILABLE, MsgWaitForMultipleObjectsEx, PM_REMOVE,
     PeekMessageW, QS_ALLINPUT, TranslateMessage,
 };
 
+use crate::board::Board;
 use crate::rack::Rack;
 use crate::route::{Job, Router};
 use crate::serve::Server;
@@ -39,12 +41,14 @@ pub fn run(scope: Scope) -> Result<()> {
     blame::watch_for_hangs()?;
     let attention = Arc::new(Event::new()?);
     let requests = listen(input, attention.clone())?;
+    let rack = Rack::new(attention.clone());
     let mut host = Host {
         scope,
         turn: None,
         server: None,
         routing: None,
-        rack: Rack::new(attention.clone()),
+        board: Board::new(rack.audio()),
+        rack,
     };
     loop {
         let next = host.rack.look_after();
@@ -123,6 +127,7 @@ struct Host {
     scope: Scope,
     server: Option<Server>,
     routing: Option<(Job, Router)>,
+    board: Board,
     rack: Rack,
     turn: Option<process::Turn>,
 }
@@ -146,6 +151,7 @@ impl Host {
                 plugins,
                 route,
                 monitor,
+                soundboard,
             } => {
                 if self.turn.is_none() {
                     self.turn = (process::Turn::take(&device))
@@ -162,11 +168,33 @@ impl Host {
                 } else {
                     (is_microphone && monitor).then_some(Job::Monitor)
                 };
+                // People who hear themselves hear the sounds there too, and not twice.
+                let soundboard = soundboard.map(|settings| SoundboardSettings {
+                    listen: settings.listen && !monitor,
+                    ..settings
+                });
+                self.board.set(&device, soundboard);
                 // The sound first: it goes on without the plugins while they load.
                 self.serve(&device, !feeds_cable);
                 self.route(&device, job);
                 self.rack.set_plugins(plugins);
             }
+            Request::PressSound {
+                sound,
+                path,
+                start_seconds,
+                end_seconds,
+                gain,
+            } => {
+                let clip = Clip {
+                    start_seconds,
+                    end_seconds,
+                    gain,
+                };
+                self.board.press(&sound, &path, clip);
+            }
+            Request::SoundGain { sound, gain } => self.board.set_sound_gain(&sound, gain),
+            Request::StopSounds => self.board.stop_all(),
             Request::OpenEditor { plugin } => self.rack.open_editor(&plugin),
             Request::CloseEditor { plugin } => self.rack.close_editor(&plugin),
             Request::ReloadState { plugin } => self.rack.reload_state(&plugin),
@@ -177,7 +205,7 @@ impl Host {
         if !is_needed {
             self.server = None;
         } else if self.server.is_none() {
-            self.server = Server::start(self.scope, device, self.rack.audio())
+            self.server = Server::start(self.scope, device, self.rack.audio(), self.board.audio())
                 .inspect_err(|error| eprintln!("The audio engine gets no answers: {error}"))
                 .ok();
         }
@@ -194,7 +222,13 @@ impl Host {
         let report = |routing| {
             let _ = pipe::send(&Report::Routing(routing));
         };
-        match Router::start(microphone, job.clone(), self.rack.audio(), report) {
+        match Router::start(
+            microphone,
+            job.clone(),
+            self.rack.audio(),
+            self.board.audio(),
+            report,
+        ) {
             Ok(router) => self.routing = Some((job, router)),
             Err(error) => report(Routing::Failed {
                 reason: error.to_string(),
