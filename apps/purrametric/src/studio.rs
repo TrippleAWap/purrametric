@@ -9,7 +9,8 @@ use std::time::{Duration, Instant};
 
 use chain::message::{Report, Request};
 use chain::{
-    Chain, DeviceSettings, Eq, Flow, Plugin, Preset, Settings, SoundButton, Theme, presets, store,
+    Chain, DeviceSettings, Eq, Flow, Plugin, Preset, Settings, Shown, SoundButton, Theme, presets,
+    store,
 };
 use devices::{Cable, Device};
 use dsp::Sound;
@@ -1015,6 +1016,15 @@ impl Studio {
         change(&mut self.settings);
         self.save_soon(cx);
         cx.notify();
+    }
+
+    /// Hidden parts of the rack are off too.
+    pub fn set_shown(&mut self, shown: Shown, cx: &mut Context<Self>) {
+        self.change_settings(cx, |settings| settings.shown = shown);
+        let ids = self.settings.devices.keys().cloned().collect::<Vec<_>>();
+        for id in ids {
+            self.publish(&id);
+        }
     }
 
     fn save_soon(&mut self, cx: &mut Context<Self>) {

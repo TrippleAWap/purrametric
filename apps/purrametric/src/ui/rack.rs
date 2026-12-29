@@ -1,5 +1,6 @@
 //! The main window: a device's sound runs down a wire, through one module after the other.
 
+mod app_audio;
 mod device;
 mod equalizer;
 mod output;
@@ -12,6 +13,7 @@ use std::time::Duration;
 
 use chain::filter::{MAX_FREQ, MAX_GAIN, MAX_Q, MIN_FREQ, MIN_Q};
 use chain::{Band, Chain, Pitch, Soundboard};
+use devices::RunningApp;
 use gpui::{prelude::*, *};
 
 use crate::actions;
@@ -60,6 +62,7 @@ enum Menu {
     Plugins,
     Plugin(Point<Pixels>, usize),
     Sound(Point<Pixels>, usize),
+    Apps,
     VirtualMic,
 }
 
@@ -73,6 +76,7 @@ struct Parts {
     plugins: Vec<Entity<Part<Rack>>>,
     add_plugin: Entity<Part<Rack>>,
     soundboard: Entity<Part<Rack>>,
+    app_audio: Entity<Part<Rack>>,
     output: Entity<Part<Rack>>,
 }
 
@@ -87,6 +91,7 @@ impl Parts {
             plugins: Vec::new(),
             add_plugin: Part::new(cx, Rack::add_plugin_module),
             soundboard: Part::new(cx, Rack::soundboard_module),
+            app_audio: Part::new(cx, Rack::app_audio_module),
             output: Part::new(cx, Rack::output_module),
         }
     }
@@ -125,6 +130,9 @@ pub struct Rack {
     /// Sounds that were added together and still wait for the editor.
     to_edit: VecDeque<String>,
     added_together: usize,
+    /// Those the app menu offers, `None` while they are looked for.
+    running_apps: Option<Vec<RunningApp>>,
+    app_volumes: Vec<(Entity<Slider>, Subscription)>,
     preset_name: Entity<TextInput>,
     plugin_search: Entity<TextInput>,
     menu: Option<Menu>,
@@ -276,6 +284,8 @@ impl Rack {
             editor: None,
             to_edit: VecDeque::new(),
             added_together: 0,
+            running_apps: None,
+            app_volumes: Vec::new(),
             preset_name,
             plugin_search,
             menu: None,
@@ -319,6 +329,7 @@ impl Rack {
         }
         let volume = chain.eq.effective_preamp(48_000.0);
         (self.volume).update(cx, |field, cx| field.show(volume, cx));
+        self.show_app_volumes(cx);
         cx.notify();
     }
 
@@ -540,6 +551,7 @@ impl Rack {
     fn modules(&mut self, cx: &mut Context<Self>) -> AnyElement {
         let studio = self.studio.read(cx);
         let chain = studio.chain();
+        let shown = studio.settings.shown;
         let device = studio.selected().cloned();
         let Some(device) = device else {
             return div()
@@ -560,21 +572,33 @@ impl Rack {
         let plugins = (self.parts.plugins[..chain.plugins.len()].iter())
             .map(|part| kept(part, PLUGIN).into_any_element())
             .collect::<Vec<_>>();
+        let is_microphone = self.has_soundboard(cx);
         let modules = div()
             .flex()
             .flex_col()
             .min_h_full()
             .child(kept(&self.parts.device, DEVICE))
             .children(self.advice_module(&device, &chain, cx))
-            .child(self.noise())
-            .child(kept(&self.parts.pitch, equalizer::PITCH))
-            .child(self.equalizer(&chain, cx))
-            .children(plugins)
-            .child(kept(&self.parts.add_plugin, ADD_PLUGIN))
-            .when(self.has_soundboard(cx), |modules| {
+            .when(shown.noise, |modules| modules.child(self.noise()))
+            .when(shown.pitch, |modules| {
+                modules.child(kept(&self.parts.pitch, equalizer::PITCH))
+            })
+            .when(shown.eq, |modules| {
+                modules.child(self.equalizer(&chain, cx))
+            })
+            .when(shown.plugins, |modules| {
+                (modules.children(plugins)).child(kept(&self.parts.add_plugin, ADD_PLUGIN))
+            })
+            .when(is_microphone && shown.soundboard, |modules| {
                 let height = soundboard::height(chain.soundboard.sounds.len());
                 modules.child(kept(&self.parts.soundboard, height))
-            });
+            })
+            .when(is_microphone && shown.app_audio, |modules| {
+                let height = app_audio::height(chain.app_audio.apps.len());
+                modules.child(kept(&self.parts.app_audio, height))
+            })
+            // Something has to fill the room the equalizer would take.
+            .when(!shown.eq, |modules| modules.child(div().flex_1()));
         let modules = div()
             .id("modules")
             .flex_1()

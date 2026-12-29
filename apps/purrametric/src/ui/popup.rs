@@ -305,9 +305,14 @@ impl Popup {
     }
 
     /// The parts of the chain, each to turn on and off.
-    fn parts(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    fn parts(&self, cx: &mut Context<Self>) -> Option<impl IntoElement> {
         let studio = self.studio.read(cx);
         let (chain, is_live) = (studio.chain(), studio.is_selected(Studio::is_working));
+        let shown = studio.settings.shown;
+        let has_plugins = shown.plugins && !chain.plugins.is_empty();
+        if !shown.eq && !has_plugins {
+            return None;
+        }
         let p = palette(cx);
         let chip = |id: SharedString, name: SharedString, is_on: bool| {
             button(id, Look::Plain, cx)
@@ -332,17 +337,19 @@ impl Popup {
                 });
             }),
         );
-        let plugins = chain.plugins.iter().map(|plugin| {
-            let id = plugin.id.clone();
-            let name = plugin.name.clone().into();
-            chip(id.clone().into(), name, plugin.enabled).on_click(cx.listener(
-                move |this, _, _, cx| {
-                    this.studio
-                        .update(cx, |studio, cx| studio.switch_plugin(&id, cx));
-                },
-            ))
-        });
-        div()
+        let plugins = (chain.plugins.iter())
+            .filter(|_| shown.plugins)
+            .map(|plugin| {
+                let id = plugin.id.clone();
+                let name = plugin.name.clone().into();
+                chip(id.clone().into(), name, plugin.enabled).on_click(cx.listener(
+                    move |this, _, _, cx| {
+                        this.studio
+                            .update(cx, |studio, cx| studio.switch_plugin(&id, cx));
+                    },
+                ))
+            });
+        let parts = div()
             .id("parts")
             .flex()
             .flex_none()
@@ -353,8 +360,9 @@ impl Popup {
             .border_t_1()
             .border_color(p.line)
             .overflow_x_scroll()
-            .child(equalizer)
-            .children(plugins)
+            .when(shown.eq, |parts| parts.child(equalizer))
+            .children(plugins);
+        Some(parts)
     }
 
     fn row(&self, cx: &App) -> Div {
@@ -402,6 +410,7 @@ impl Popup {
     fn lower(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let studio = self.studio.read(cx);
         let noise = studio.chain().noise;
+        let is_noise_shown = studio.settings.shown.noise;
         let is_microphone = studio
             .selected()
             .is_some_and(|device| device.flow == Flow::Recording);
@@ -425,8 +434,8 @@ impl Popup {
             .flex_col()
             .size_full()
             .child(self.presets(window, cx))
-            .child(noise)
-            .child(self.parts(cx))
+            .when(is_noise_shown, |rows| rows.child(noise))
+            .children(self.parts(cx))
             .when(is_microphone, |rows| rows.child(self.virtual_mic(cx)))
             .into_any_element()
     }
@@ -521,8 +530,9 @@ impl Render for Popup {
                     .items_center()
                     .child(self.output_meter.clone()),
             );
+        let is_eq_shown = studio.settings.shown.eq;
         page.child(kept(&self.head, HEAD))
-            .child(curve)
+            .when(is_eq_shown, |page| page.child(curve))
             .child(div().flex_1().min_h_0().child(kept_whole(&self.lower)))
             .child(foot)
     }
