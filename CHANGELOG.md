@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.4.0
 
 **Soundboard**
 - Microphones have a **Soundboard** now, below the plugins. Add sound files, or drop them
