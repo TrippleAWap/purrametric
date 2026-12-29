@@ -1,5 +1,21 @@
 # Changelog
 
+## Unreleased
+
+**App audio**
+- Microphones have **App audio** now, below the soundboard. **Add app** picks a program that is
+  open, such as Spotify or a game, and everybody who hears you hears it too, as with OBS. Each app
+  has a volume of its own.
+- Every window of the app is heard, and the programs it starts. Apps that start later are found
+  within two seconds.
+
+**Soundboard**
+- Each sound has a **Speed**, from half to twice as fast, in its editor. Faster also sounds higher.
+
+**Settings**
+- **Rack** in the settings hides the parts you don't use, such as the pitch or the soundboard. A
+  hidden part is off too, until you show it again.
+
 ## 0.4.0
 
 **Soundboard**
