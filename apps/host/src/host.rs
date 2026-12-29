@@ -190,6 +190,7 @@ impl Host {
                     start_seconds,
                     end_seconds,
                     gain,
+                    ..Clip::default()
                 };
                 self.board.press(&sound, &path, clip);
             }

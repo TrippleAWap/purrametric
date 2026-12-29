@@ -311,6 +311,7 @@ impl SoundEditor {
             start_seconds: sound.start_seconds,
             end_seconds: sound.end_seconds,
             gain: sound.gain(),
+            ..Clip::default()
         };
         let feeds = [preview.speakers.feed().clone()];
         preview.player.press(PREVIEW, &sound.path, clip, &feeds);

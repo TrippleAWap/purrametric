@@ -27,6 +27,8 @@ pub struct Clip {
     pub end_seconds: Option<f64>,
     /// What the sound is multiplied with.
     pub gain: f32,
+    /// How much faster than recorded it plays. Faster also sounds higher, like a tape.
+    pub speed: f32,
 }
 
 impl Default for Clip {
@@ -35,6 +37,7 @@ impl Default for Clip {
             start_seconds: 0.0,
             end_seconds: None,
             gain: 1.0,
+            speed: 1.0,
         }
     }
 }
@@ -166,7 +169,11 @@ fn play(
 ) -> Result<(), String> {
     let mut file = SoundFile::open(path)?;
     let rate = file.sample_rate();
-    let mut ways: Vec<Way> = feeds.into_iter().map(|feed| Way::new(feed, rate)).collect();
+    // Read as if it had been recorded at another rate, it plays at another speed.
+    let played_rate = (rate as f32 * clip.speed).round().max(1.0) as u32;
+    let mut ways: Vec<Way> = (feeds.into_iter())
+        .map(|feed| Way::new(feed, played_rate))
+        .collect();
     let mut cutter = Cutter::new(clip, rate);
     let mut frames = Vec::new();
     let mut has_sound = false;
@@ -196,7 +203,7 @@ fn play(
         }
         // Without anybody who sets the pace it goes on by the clock, so whoever starts listening
         // later hears it from there.
-        heard_until += Duration::from_secs_f64(frames.len() as f64 / f64::from(rate));
+        heard_until += Duration::from_secs_f64(frames.len() as f64 / f64::from(played_rate));
         if ways.iter().any(|way| way.feed.is_awake()) {
             heard_until = Instant::now();
         } else {
@@ -291,20 +298,20 @@ fn is_stopped(stop: &AtomicBool) -> bool {
 }
 
 /// The way of one sound into one feed.
-struct Way {
-    feed: Arc<Feed>,
-    ticket: Option<Ticket>,
+pub(crate) struct Way {
+    pub(crate) feed: Arc<Feed>,
+    pub(crate) ticket: Option<Ticket>,
     from_rate: u32,
     to_rate: u32,
     /// For the left and the right side, when the rates differ.
     resamplers: Option<[Resampler; 2]>,
     /// Frames that wait for room, from `next` on.
-    ready: Vec<[f32; 2]>,
+    pub(crate) ready: Vec<[f32; 2]>,
     next: usize,
 }
 
 impl Way {
-    fn new(feed: Arc<Feed>, from_rate: u32) -> Way {
+    pub(crate) fn new(feed: Arc<Feed>, from_rate: u32) -> Way {
         Way {
             feed,
             ticket: None,
@@ -316,7 +323,7 @@ impl Way {
         }
     }
 
-    fn prepare(&mut self, frames: &[[f32; 2]]) {
+    pub(crate) fn prepare(&mut self, frames: &[[f32; 2]]) {
         self.ready.clear();
         self.next = 0;
         if !self.feed.is_awake() {
@@ -338,7 +345,7 @@ impl Way {
     }
 
     /// Hands over what there is room for. False when that wasn't all and the rest has to wait.
-    fn pass_on(&mut self) -> bool {
+    pub(crate) fn pass_on(&mut self) -> bool {
         if self.next == self.ready.len() || !self.feed.is_awake() {
             return true;
         }

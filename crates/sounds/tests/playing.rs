@@ -11,7 +11,7 @@ use std::sync::{Arc, Mutex};
 use std::thread::{self, sleep};
 use std::time::{Duration, Instant};
 
-use sounds::{Clip, Feed, Mixer, News, Peaks, Player, SoundFile, is_supported};
+use sounds::{Clip, Feed, Live, Mixer, News, Peaks, Player, SoundFile, is_supported};
 
 struct CountingAllocator;
 thread_local!(static ALLOCATIONS: Cell<u64> = const { Cell::new(0) });
@@ -335,6 +335,7 @@ fn a_clip_plays_only_its_part() {
         start_seconds: 1.0,
         end_seconds: Some(2.0),
         gain: 2.0,
+        ..Clip::default()
     };
     player.press("it", &made.0, clip, std::slice::from_ref(&feed));
     let [left, _] = listener.hear(1.5);
@@ -350,6 +351,28 @@ fn a_clip_plays_only_its_part() {
     assert!(**heard.last().unwrap() < 0.01, "fades out");
     let news: Vec<_> = news.try_iter().collect();
     assert_eq!(news, [News::Started("it".into()), News::Ended("it".into())]);
+}
+
+#[test]
+fn a_faster_clip_is_shorter_and_higher() {
+    let feed = Arc::new(Feed::new(RATE));
+    let mut listener = Listener::new(&feed, RATE);
+    let (mut player, news) = player();
+    let made = Made::new("440.wav", spec(RATE, 2), RATE as usize, |at| {
+        sine(at, RATE, 0.5)[0]
+    });
+    let clip = Clip {
+        speed: 2.0,
+        ..Clip::default()
+    };
+    player.press("it", &made.0, clip, std::slice::from_ref(&feed));
+    let [left, _] = listener.hear(0.8);
+    let heard: Vec<_> = left.iter().copied().filter(|it| it.abs() > 0.001).collect();
+    let seconds = heard.len() as f32 / RATE as f32;
+    assert!((seconds - 0.5).abs() < 0.01, "{seconds} s");
+    let middle = &heard[heard.len() / 4..heard.len() * 3 / 4];
+    assert!((tone(middle, 880.0, RATE) - 0.5).abs() < 0.02);
+    assert!(news.try_iter().any(|it| it == News::Ended("it".into())));
 }
 
 #[test]
@@ -395,6 +418,58 @@ fn sounds_play_on_top_of_each_other_and_of_the_voice() {
     player.stop_all();
     assert_eq!(listener.hear(0.1)[0].last(), Some(&0.0));
     assert!(feed.is_idle());
+}
+
+fn sine(at: usize, rate: u32, level: f32) -> [f32; 2] {
+    let sample = (at as f32 / rate as f32 * 440.0 * TAU).sin() * level;
+    [sample; 2]
+}
+
+#[test]
+fn live_sound_is_heard_without_gaps_at_its_own_level() {
+    let feed = Arc::new(Feed::new(RATE));
+    let mut listener = Listener::new(&feed, RATE);
+    let from_rate = 44_100;
+    let mut live = Live::new(feed, from_rate);
+    live.set_gain(0.5);
+    let mut heard = Vec::new();
+    for block in 0..200 {
+        let frames: Vec<_> = (block * 441..(block + 1) * 441)
+            .map(|at| sine(at, from_rate, 0.8))
+            .collect();
+        live.push(&frames);
+        heard.extend(listener.block(0.0)[0]);
+    }
+    let settled = &heard[RATE as usize / 10..];
+    assert!((tone(settled, 440.0, RATE) - 0.4).abs() < 0.01);
+    for block in settled.chunks(BLOCK) {
+        assert!(peak(block) > 0.35, "a gap in what was heard");
+    }
+}
+
+#[test]
+fn live_sound_that_comes_too_fast_stays_close_behind() {
+    let feed = Arc::new(Feed::new(RATE));
+    let mut listener = Listener::new(&feed, RATE);
+    let mut live = Live::new(feed, RATE);
+    for block in 0..100 {
+        for twice in 0..2 {
+            let start = (block * 2 + twice) * BLOCK;
+            let frames: Vec<_> = (start..start + BLOCK)
+                .map(|at| sine(at, RATE, 0.5))
+                .collect();
+            live.push(&frames);
+        }
+        listener.block(0.0);
+    }
+    let mut blocks_until_quiet = 0;
+    while peak(&listener.block(0.0)[0]) > 0.0 {
+        live.push(&[[0.0; 2]; BLOCK]);
+        blocks_until_quiet += 1;
+        assert!(blocks_until_quiet < 100);
+    }
+    let behind = Duration::from_secs_f64((blocks_until_quiet * BLOCK) as f64 / f64::from(RATE));
+    assert!(behind <= Duration::from_millis(70), "{behind:?} behind");
 }
 
 #[test]
