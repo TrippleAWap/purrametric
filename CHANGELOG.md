@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.5.0
 
 **App audio**
 - Microphones have **App audio** now, below the soundboard. **Add app** picks a program that is
