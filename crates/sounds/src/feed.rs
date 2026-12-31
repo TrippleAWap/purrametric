@@ -135,6 +135,13 @@ impl Feed {
         count
     }
 
+    /// Frames that were put in and not yet heard.
+    pub(crate) fn waiting(&self, ticket: Ticket) -> usize {
+        let seat = &self.seats[ticket.seat];
+        let read = seat.read.load(Acquire);
+        seat.written.load(Relaxed).wrapping_sub(read) as usize
+    }
+
     /// Nothing more comes. What is there is still played.
     pub(crate) fn end(&self, ticket: Ticket) {
         self.change(ticket, PLAYING, ENDING);

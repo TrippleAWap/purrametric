@@ -164,6 +164,10 @@ pub fn start(start: Start, instance: win::OnlyInstance, cx: &mut App) -> Result<
     if !start.in_tray {
         let _ = events.unbounded_send(AppEvent::ShowWindow);
     }
+    #[cfg(feature = "demo")]
+    if crate::demo::has("settings") {
+        let _ = events.unbounded_send(AppEvent::ShowSettings);
+    }
     let mut app = Desk {
         studio,
         library,

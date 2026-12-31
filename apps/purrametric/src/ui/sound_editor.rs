@@ -53,6 +53,14 @@ struct Preview {
     playing: Arc<AtomicI32>,
     from: f64,
     started: Instant,
+    speed: f64,
+}
+
+impl Preview {
+    /// Where in the file it plays now.
+    fn at(&self) -> f64 {
+        self.from + self.started.elapsed().as_secs_f64() * self.speed
+    }
 }
 
 pub struct SoundEditor {
@@ -66,6 +74,7 @@ pub struct SoundEditor {
     volume: Entity<Slider>,
     start: Entity<NumberField>,
     end: Entity<NumberField>,
+    speed: Entity<NumberField>,
     dragging: Option<Edge>,
     preview: Option<Preview>,
     pub focus: FocusHandle,
@@ -100,6 +109,12 @@ impl SoundEditor {
         };
         let start = cx.new(|cx| NumberField::new((0.0, 0.0), seconds, "s", cx));
         let end = cx.new(|cx| NumberField::new((0.0, 0.0), seconds, "s", cx));
+        let speeds = (SoundButton::MIN_SPEED, SoundButton::MAX_SPEED);
+        let times = Scale::Even {
+            step: 0.05,
+            decimals: 2,
+        };
+        let speed = cx.new(|cx| NumberField::new(speeds, times, "×", cx));
         let subscriptions = vec![
             cx.observe(&studio, |this: &mut SoundEditor, _, cx| this.show_times(cx)),
             cx.subscribe(
@@ -131,6 +146,16 @@ impl SoundEditor {
             cx.subscribe(&end, |this: &mut SoundEditor, _, entered: &Entered, cx| {
                 this.set_edge(Edge::End, f64::from(entered.0), cx);
             }),
+            cx.subscribe(
+                &speed,
+                |this: &mut SoundEditor, _, entered: &Entered, cx| {
+                    this.edit(cx, |sound| sound.speed = entered.0);
+                    // A sound can't change its speed while it plays.
+                    if this.is_previewing() {
+                        this.play(cx);
+                    }
+                },
+            ),
         ];
         let mut editor = SoundEditor {
             studio,
@@ -142,6 +167,7 @@ impl SoundEditor {
             volume,
             start,
             end,
+            speed,
             dragging: None,
             preview: None,
             focus: cx.focus_handle(),
@@ -225,6 +251,7 @@ impl SoundEditor {
         }
         let max = SoundButton::MAX_VOLUME;
         (self.volume).update(cx, |slider, cx| slider.show(sound.volume / max, false, cx));
+        (self.speed).update(cx, |field, cx| field.show(sound.speed(), cx));
         cx.notify();
     }
 
@@ -299,6 +326,7 @@ impl SoundEditor {
                 playing,
                 from: 0.0,
                 started: Instant::now(),
+                speed: 1.0,
             });
         }
         let Some(preview) = &mut self.preview else {
@@ -311,11 +339,13 @@ impl SoundEditor {
             start_seconds: sound.start_seconds,
             end_seconds: sound.end_seconds,
             gain: sound.gain(),
+            speed: sound.speed(),
         };
         let feeds = [preview.speakers.feed().clone()];
         preview.player.press(PREVIEW, &sound.path, clip, &feeds);
         preview.from = sound.start_seconds;
         preview.started = Instant::now();
+        preview.speed = f64::from(sound.speed());
         cx.notify();
     }
 
@@ -359,7 +389,7 @@ impl SoundEditor {
         let (start, end) = SoundEditor::edges(sound, seconds);
         let playhead = (self.preview.as_ref())
             .filter(|_| self.is_previewing())
-            .map(|preview| preview.from + preview.started.elapsed().as_secs_f64())
+            .map(Preview::at)
             .filter(|at| *at < end);
         let view = cx.entity();
         let wave = canvas(
@@ -438,10 +468,8 @@ impl SoundEditor {
 
     fn times(&self, sound: &SoundButton, cx: &mut Context<Self>) -> Div {
         let p = palette(cx);
-        let length = self.seconds().map(|seconds| {
-            let (start, end) = SoundEditor::edges(sound, seconds);
-            format!("Plays {}", clock(end - start))
-        });
+        let length = (self.seconds())
+            .map(|seconds| format!("Plays {}", clock(sound.played_seconds(seconds))));
         let is_previewing = self.is_previewing();
         let (symbol, text) = if is_previewing {
             ("stop", "Stop")
@@ -581,6 +609,17 @@ impl Render for SoundEditor {
                     .text_color(p.muted)
                     .child(format!("{:.0}%", sound.volume * 100.0)),
             );
+        let speed = div()
+            .flex()
+            .items_center()
+            .gap(px(12.0))
+            .child(div().w(px(92.0)).child(self.speed.clone()))
+            .child(
+                div()
+                    .text_size(px(12.0))
+                    .text_color(p.faint)
+                    .child("Faster also sounds higher."),
+            );
         let target = ShortcutFor::Sound(sound.id.clone());
         let others = self
             .studio
@@ -648,6 +687,7 @@ impl Render for SoundEditor {
                     .child(self.times(&sound, cx)),
             )
             .child(self.row("Volume", volume, cx))
+            .child(self.row("Speed", speed, cx))
             .child(self.row("Shortcut", keys, cx))
             .child(
                 div().text_size(px(12.0)).text_color(p.faint).child(

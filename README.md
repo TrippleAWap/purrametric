@@ -21,6 +21,9 @@ Windows, for all your programs at once. Free and open source, written in Rust.
 - **Soundboard** for microphones: add MP3, M4A, WAV, OGG, FLAC and other files, or videos, and play
   their sound to everybody who hears you, with buttons or with keys that also work while you're in a
   game.
+- **App audio** for microphones: add a program, such as Spotify or a game, and everybody who hears
+  you hears it too, as with OBS. Each has a volume of its own.
+- **Hide what you don't use.** The settings hide any part of the rack, and a hidden part is off.
 - **Shares presets.** Save your equalizer and pitch as a file for friends or for Equalizer APO, and
   import files from Purrametric, Equalizer APO, Peace, AutoEq and REW.
 - **Virtual microphone**, if you want one: the finished sound can go into a virtual cable such as
@@ -42,13 +45,14 @@ A click on the icon next to the clock opens a small window with your devices and
   [below](#if-windows-blocks-it).
 - **Some sound can't be changed.** Programs that talk to the device directly (ASIO, or WASAPI in
   exclusive mode) go past every equalizer of this kind.
-- **Plugins, the soundboard and the virtual microphone need Purrametric running.** Noise suppression, pitch and the
+- **Plugins, the soundboard, app audio and the virtual microphone need Purrametric running.** Noise suppression, pitch and the
   equalizer work without it.
 - **Noise suppression delays the sound**, by about 60 ms with *Clear* and 20 ms with *Light*. If
   you hear crackling on a slow PC, choose *Light*.
 - **Pitch delays the sound** by about 35 ms while it is on.
 - **Plugins add a small delay**, about one block of sound (usually 10 ms) plus their own. Some
-  virtual devices need a block or two more. So does the soundboard while it is on.
+  virtual devices need a block or two more. So do the soundboard and app audio while they are on.
+- **App audio comes about 30 ms late**, and you hear the app yourself as usual.
 - **Some programs filter out the soundboard**, because it isn't a voice. If your friends hear it badly
   in Discord, turn off its noise suppression.
 - **Coming from Equalizer APO?** Purrametric takes its place on the devices you turn on, so the sound
@@ -81,7 +85,8 @@ Windows lets each audio device have effects, which its audio engine runs itself.
 (an *audio processing object*), and it contains the noise suppression, the pitch and the equalizer.
 Plugins never run in there: a bug in one could silence the whole PC. The effect hands blocks of
 sound to a separate program through shared memory instead, and goes on without it when an answer
-comes late. That program also adds the soundboard's sounds.
+comes late. That program also adds the soundboard's sounds, and what other apps play, which Windows
+hands over app by app.
 
 The noise suppression is [DPDFNet](https://github.com/ceva-ip/DPDFNet) by Ceva, run by an engine
 of our own, or [RNNoise](https://jmvalin.ca/demo/rnnoise/).

@@ -6,7 +6,8 @@
 //! - `none`: no devices. `crowded`: a lot of everything, with long names.
 //! - `damaged`, `outdated`, `neighbour`, `trouble`: things that need a word.
 //! - `popup`: opens the popup instead of the window, and keeps it open.
-//! - `editor`: opens the editor of the first sound, as after adding it.
+//! - `editor`: opens the editor of the first sound, as after adding it. `settings`: opens the
+//!   settings. `lean`: hides the pitch and the plugins.
 //! - `quiet`: doesn't take the focus. `watched`: keeps moving behind other windows. `silent`:
 //!   nobody speaks.
 //! - `cream`, `plum`: another theme. `125`, `150`, `200`: scaling in percent.
@@ -18,10 +19,10 @@ use std::time::{Duration, Instant};
 
 use chain::message::FoundPlugin;
 use chain::{
-    Band, Chain, DeviceSettings, FilterKind, Flow, Noise, Plugin, PluginFormat, Preset, Settings,
-    SoundButton, Soundboard, Theme, presets,
+    AppAudio, AppSource, Band, Chain, DeviceSettings, FilterKind, Flow, Noise, Plugin,
+    PluginFormat, Preset, Settings, Shown, SoundButton, Soundboard, Theme, presets,
 };
-use devices::{Cable, Device, Kind};
+use devices::{Cable, Device, Kind, RunningApp};
 use dsp::Equalizer;
 use gpui::Window;
 use link::{Live, LiveShape, Scope, SettingsFile, Tap};
@@ -108,6 +109,22 @@ pub fn use_own_folders() {
 }
 
 /// Where a tray icon could be, for a popup without a click.
+/// What the menu of apps offers.
+pub fn running_apps() -> Vec<RunningApp> {
+    let app = |exe: &str, name: &str, is_playing| RunningApp {
+        exe: exe.into(),
+        name: name.into(),
+        is_playing,
+    };
+    vec![
+        app("firefox.exe", "Firefox", true),
+        app("spotify.exe", "Spotify", true),
+        app("discord.exe", "Discord", false),
+        app("notepad.exe", "Notepad", false),
+        app("steam.exe", "Steam", false),
+    ]
+}
+
 pub fn tray_icon() -> Area {
     Area {
         left: 1500.0,
@@ -328,6 +345,7 @@ pub fn settings() -> Settings {
             _ => Vec::new(),
         },
         volume: if number == 3 { 1.4 } else { 1.0 },
+        speed: if number == 1 { 1.25 } else { 1.0 },
         start_seconds: if number == 1 { 0.62 } else { 0.0 },
         end_seconds: (number == 1).then_some(3.1),
         ..SoundButton::new(
@@ -353,6 +371,16 @@ pub fn settings() -> Settings {
             sounds: (1..).zip(sounds).map(sound).collect(),
             ..Soundboard::default()
         },
+        app_audio: AppAudio {
+            enabled: true,
+            apps: vec![
+                AppSource {
+                    volume: 0.6,
+                    ..AppSource::new("spotify.exe".into(), "Spotify".into())
+                },
+                AppSource::new("vlc.exe".into(), "VLC media player".into()),
+            ],
+        },
         ..Chain::default()
     };
     if has("crowded") {
@@ -373,6 +401,13 @@ pub fn settings() -> Settings {
             Band::new(FilterKind::Bell, freq, (number % 7 - 3) as f32 * 2.5, 2.0)
         });
         chain.eq.bands.extend(more);
+    }
+    if has("lean") {
+        settings.shown = Shown {
+            pitch: false,
+            plugins: false,
+            ..Shown::default()
+        };
     }
     settings.selected = Some(MICROPHONE.into());
     let device = DeviceSettings {

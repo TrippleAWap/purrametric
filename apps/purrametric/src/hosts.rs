@@ -10,8 +10,10 @@ use std::process::{Child, ChildStdin, Command, Stdio};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
-use chain::message::{Report, Request, Routing, SoundboardSettings, read_line, write_line};
-use chain::{DeviceSettings, Flow, Route};
+use chain::message::{
+    AppSettings, Report, Request, Routing, SoundboardSettings, read_line, write_line,
+};
+use chain::{AppAudio, DeviceSettings, Flow, Route, Shown};
 use futures::channel::mpsc::UnboundedSender;
 use windows::Win32::Foundation::HANDLE;
 use windows::Win32::System::Threading::WaitForSingleObject;
@@ -110,11 +112,12 @@ impl Hosts {
     pub fn sync<'a>(
         &mut self,
         devices: impl Iterator<Item = (&'a String, &'a DeviceSettings)>,
+        shown: &Shown,
     ) -> io::Result<()> {
         let mut needed = HashSet::new();
         let mut result = Ok(());
         for (device, settings) in devices {
-            let Some(request) = self.wanted(device, settings) else {
+            let Some(request) = self.wanted(device, settings, shown) else {
                 continue;
             };
             needed.insert(device.clone());
@@ -151,11 +154,12 @@ impl Hosts {
         }
     }
 
-    fn wanted(&self, device: &str, settings: &DeviceSettings) -> Option<Request> {
+    fn wanted(&self, device: &str, settings: &DeviceSettings, shown: &Shown) -> Option<Request> {
         if cfg!(feature = "demo") {
             return None;
         }
-        let chain = &settings.chain;
+        let chain = &settings.chain.shown_only(shown);
+        let is_microphone = settings.flow == Flow::Recording;
         let feeds_virtual_mic = chain.route.to_virtual_mic && settings.flow == Flow::Recording;
         let has_plugins = chain.plugins.iter().any(|plugin| plugin.enabled);
         let is_monitored = self.is_monitored(device);
@@ -166,12 +170,22 @@ impl Hosts {
             (Vec::new(), Route::default())
         };
         let board = &chain.soundboard;
-        let has_soundboard = chain.enabled && board.is_on() && settings.flow == Flow::Recording;
+        let has_soundboard = chain.enabled && board.is_on() && is_microphone;
         let soundboard = has_soundboard.then(|| SoundboardSettings {
             gain: board.gain(),
             listen: board.listen,
         });
-        let has_work = chain.enabled && (feeds_virtual_mic || has_plugins) || has_soundboard;
+        let has_apps = chain.enabled && chain.app_audio.is_on() && is_microphone;
+        let apps = (chain.app_audio.apps.iter())
+            .filter(|_| has_apps)
+            .take(AppAudio::MOST)
+            .map(|app| AppSettings {
+                exe: app.exe.clone(),
+                gain: app.gain(),
+            })
+            .collect();
+        let has_work =
+            chain.enabled && (feeds_virtual_mic || has_plugins) || has_soundboard || has_apps;
         (has_work || is_monitored).then(|| Request::Run {
             device: device.to_owned(),
             flow: settings.flow,
@@ -179,6 +193,7 @@ impl Hosts {
             route,
             monitor: is_monitored,
             soundboard,
+            apps,
         })
     }
 

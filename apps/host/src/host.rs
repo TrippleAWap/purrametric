@@ -152,6 +152,7 @@ impl Host {
                 route,
                 monitor,
                 soundboard,
+                apps,
             } => {
                 if self.turn.is_none() {
                     self.turn = (process::Turn::take(&device))
@@ -173,7 +174,7 @@ impl Host {
                     listen: settings.listen && !monitor,
                     ..settings
                 });
-                self.board.set(&device, soundboard);
+                self.board.set(&device, soundboard, apps);
                 // The sound first: it goes on without the plugins while they load.
                 self.serve(&device, !feeds_cable);
                 self.route(&device, job);
@@ -185,11 +186,13 @@ impl Host {
                 start_seconds,
                 end_seconds,
                 gain,
+                speed,
             } => {
                 let clip = Clip {
                     start_seconds,
                     end_seconds,
                     gain,
+                    speed,
                 };
                 self.board.press(&sound, &path, clip);
             }

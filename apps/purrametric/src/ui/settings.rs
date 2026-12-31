@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 
-use chain::{Theme, store};
+use chain::{Shown, Theme, store};
 use gpui::{prelude::*, *};
 use setup::{Problem, State, Task as SetupTask};
 
@@ -174,6 +174,51 @@ impl SettingsPage {
             }),
         ));
         section("General", p).child(starts).child(looks_for_updates)
+    }
+
+    fn rack(&self, p: &Palette, cx: &mut Context<Self>) -> impl IntoElement {
+        let shown = self.studio.read(cx).settings.shown;
+        type Field = fn(&mut Shown) -> &mut bool;
+        let parts: [(&'static str, &'static str, Field); 6] = [
+            ("Noise suppression", "Takes out fans, keys and hum", |it| {
+                &mut it.noise
+            }),
+            ("Pitch", "Makes a voice higher or lower", |it| &mut it.pitch),
+            ("Equalizer", "Shapes the sound with bands", |it| &mut it.eq),
+            ("Plugins", "VST effects", |it| &mut it.plugins),
+            ("Soundboard", "Plays sounds into a microphone", |it| {
+                &mut it.soundboard
+            }),
+            (
+                "App audio",
+                "Puts other apps' sound into a microphone",
+                |it| &mut it.app_audio,
+            ),
+        ];
+        let rows = parts.into_iter().map(|(name, hint, field)| {
+            let mut copy = shown;
+            let is_shown = *field(&mut copy);
+            setting(name, hint, p).child(toggle(
+                SharedString::from(format!("show {name}")),
+                format!("Show {name}"),
+                is_shown,
+                cx,
+                cx.processor(move |this, is_on, _, cx| {
+                    let mut shown = this.studio.read(cx).settings.shown;
+                    *field(&mut shown) = is_on;
+                    this.studio
+                        .update(cx, |studio, cx| studio.set_shown(shown, cx));
+                }),
+            ))
+        });
+        section("Rack", p)
+            .child(
+                div()
+                    .text_size(px(12.0))
+                    .text_color(p.muted)
+                    .child("Hide the parts you don't use. A hidden part is off too."),
+            )
+            .children(rows)
     }
 
     fn presets(&self, p: &Palette, cx: &mut Context<Self>) -> impl IntoElement {
@@ -383,6 +428,7 @@ impl Render for SettingsPage {
             .pt(px(20.0))
             .child(self.looks(&p, cx))
             .child(self.general(&p, cx))
+            .child(self.rack(&p, cx))
             .child(self.audio_part(&p, cx))
             .child(self.presets(&p, cx))
             .child(self.plugins(&p, cx))

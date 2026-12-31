@@ -4,6 +4,7 @@
 #![windows_subsystem = "windows"]
 
 mod admin;
+mod app_audio;
 mod blame;
 mod board;
 mod host;
