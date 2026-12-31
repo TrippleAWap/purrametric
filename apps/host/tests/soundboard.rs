@@ -126,6 +126,9 @@ impl Microphone {
     fn record(&mut self, seconds: f32) -> Vec<f32> {
         let mut recorded = Vec::new();
         self.longest_pause = Duration::ZERO;
+        // Blocks missed while nobody recorded are gone, as with a real microphone, and not made up
+        // for all at once.
+        self.next = self.next.max(Instant::now());
         let mut last = Instant::now();
         for _ in 0..(seconds * 100.0) as usize {
             self.longest_pause = self.longest_pause.max(last.elapsed());
@@ -171,12 +174,21 @@ fn loudness(sound: &[f32]) -> f32 {
     f32::hypot(sine, cosine) * 2.0 / sound.len() as f32
 }
 
+fn is_sound(sample: &f32) -> bool {
+    (sample - VOICE).abs() > 0.01
+}
+
 /// Sound from where it starts on, and how many seconds of it there are.
 fn heard(recorded: &[f32]) -> (&[f32], f32) {
-    let is_sound = |sample: &f32| (sample - VOICE).abs() > 0.01;
     let from = recorded.iter().position(is_sound).unwrap_or(0);
     let to = recorded.iter().rposition(is_sound).unwrap_or(0);
     (&recorded[from..to], (to - from) as f32 / RATE as f32)
+}
+
+/// Whether the sound was over before the recording, so none of it is missing.
+fn ends_inside(recorded: &[f32]) -> bool {
+    let last_block = recorded.len().saturating_sub(FRAMES);
+    (recorded.iter().rposition(is_sound)).is_some_and(|to| to < last_block)
 }
 
 #[test]
@@ -188,7 +200,8 @@ fn a_pressed_sound_is_recorded_on_top_of_the_voice() {
         let mut microphone = Microphone::start(&host, channels);
         microphone.wait_for_host();
         for name in ["tone.mp3", "tone.ogg", "tone.flac", "opus.ogg", "tone.m4a"] {
-            // The first file that Windows decodes can take a second to start on a slow PC.
+            // The first file that Windows decodes can take seconds to start on a slow PC, so a
+            // sound that came too late to be heard whole is tried again, as after a long pause.
             let time = if name == "tone.m4a" { 4.0 } else { 1.0 };
             let mut recorded = Vec::new();
             for _ in 0..5 {
@@ -202,7 +215,7 @@ fn a_pressed_sound_is_recorded_on_top_of_the_voice() {
                     }
                 );
                 assert_eq!(host.next(), Report::SoundEnded { sound });
-                if microphone.longest_pause < LONG_PAUSE {
+                if microphone.longest_pause < LONG_PAUSE && ends_inside(&recorded) {
                     break;
                 }
             }
